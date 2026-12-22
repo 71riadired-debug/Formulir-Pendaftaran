@@ -29,6 +29,10 @@ interface RegistrationsViewProps {
   onUpdateSchoolLogo?: (dataUrl: string) => void;
   onResetSchoolLogo?: () => void;
   isAdmin: boolean;
+  canVerify?: boolean;
+  canManageSettings?: boolean;
+  canViewAudit?: boolean;
+  isInstructorView?: boolean;
   isSignedIn: boolean;
   loading: boolean;
   signingIn: boolean;
@@ -76,6 +80,10 @@ export function RegistrationsView({
   onUpdateSchoolLogo,
   onResetSchoolLogo,
   isAdmin,
+  canVerify,
+  canManageSettings,
+  canViewAudit,
+  isInstructorView,
   isSignedIn,
   loading,
   signingIn,
@@ -269,21 +277,31 @@ export function RegistrationsView({
     );
   }
 
+  const effectiveCanVerify = canVerify ?? isAdmin;
+  const effectiveCanSettings = canManageSettings ?? isAdmin;
+  const effectiveCanAudit = canViewAudit ?? isAdmin;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-semibold text-slate-900 tracking-tight">
-            {isAdmin ? 'Manajemen Data Pendaftar' : 'Pendaftaran Saya'}
+            {isInstructorView
+              ? 'Daftar Peserta Terverifikasi'
+              : effectiveCanVerify
+                ? 'Manajemen Data Pendaftar'
+                : 'Pendaftaran Saya'}
           </h1>
           <p className="text-sm text-slate-600">
-            {isAdmin
-              ? 'Verifikasi pembayaran, kelola penempatan gelombang, ekspor laporan CSV, dan pantau jejak audit.'
-              : 'Lacak status verifikasi, kirim referensi pembayaran, atau batalkan pendaftaran aktif.'}
+            {isInstructorView
+              ? 'Daftar peserta yang telah lulus verifikasi pembayaran untuk absensi dan persiapan kelas.'
+              : effectiveCanVerify
+                ? 'Verifikasi pembayaran, kelola penempatan gelombang, ekspor laporan CSV/Excel, dan pantau jejak audit.'
+                : 'Lacak status verifikasi, kirim referensi pembayaran, atau batalkan pendaftaran aktif.'}
           </p>
         </div>
 
-        {isAdmin && subTab === 'list' && filteredRows.length > 0 && (
+        {(effectiveCanVerify || isInstructorView) && subTab === 'list' && filteredRows.length > 0 && (
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -305,22 +323,47 @@ export function RegistrationsView({
         )}
       </div>
 
-      {/* Admin Sub-Navigation */}
-      {isAdmin && (
+      {/* Admin / Operator Sub-Navigation */}
+      {(effectiveCanAudit || effectiveCanSettings) && (
         <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
-          {[
-            { key: 'list', label: 'Daftar Pendaftar' },
-            { key: 'audit', label: 'Log Aktivitas' },
-            { key: 'settings', label: 'Pengaturan Pendaftaran' },
-          ].map((tab) => (
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('list');
+              setActionError(null);
+            }}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+              subTab === 'list'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Daftar Pendaftar
+          </button>
+          {effectiveCanAudit && (
             <button
-              key={tab.key}
               type="button"
               onClick={() => {
-                setSubTab(tab.key as 'list' | 'audit' | 'settings');
+                setSubTab('audit');
+                setActionError(null);
+              }}
+              className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
+                subTab === 'audit'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Log Aktivitas
+            </button>
+          )}
+          {effectiveCanSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                setSubTab('settings');
                 setActionError(null);
                 setCfgSaved(false);
-                if (tab.key === 'settings' && config) {
+                if (config) {
                   setCfgForm({
                     institutionName: config.institutionName,
                     academicYear: config.academicYear,
@@ -334,14 +377,14 @@ export function RegistrationsView({
                 }
               }}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-md whitespace-nowrap cursor-pointer ${
-                subTab === tab.key
+                subTab === 'settings'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {tab.label}
+              Pengaturan Pendaftaran
             </button>
-          ))}
+          )}
         </div>
       )}
 
@@ -459,11 +502,13 @@ export function RegistrationsView({
                             onClick={() => openDetail(reg)}
                             className="px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md cursor-pointer"
                           >
-                            {isAdmin
+                            {effectiveCanVerify
                               ? 'Verifikasi'
-                              : reg.status === 'menunggu_pembayaran'
-                                ? 'Konfirmasi Bayar'
-                                : 'Rincian'}
+                              : isInstructorView
+                                ? 'Rincian'
+                                : reg.status === 'menunggu_pembayaran'
+                                  ? 'Konfirmasi Bayar'
+                                  : 'Rincian'}
                           </button>
                         </td>
                       </tr>
@@ -477,7 +522,7 @@ export function RegistrationsView({
       )}
 
       {/* Admin Audit Log View */}
-      {isAdmin && subTab === 'audit' && (
+      {effectiveCanAudit && subTab === 'audit' && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           {auditLogs.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
@@ -517,7 +562,7 @@ export function RegistrationsView({
       )}
 
       {/* Admin Settings View */}
-      {isAdmin && subTab === 'settings' && (
+      {effectiveCanSettings && subTab === 'settings' && (
         <form
           onSubmit={handleSaveConfigSubmit}
           className="bg-white border border-slate-200 rounded-xl p-6 max-w-2xl space-y-5"
@@ -779,10 +824,10 @@ export function RegistrationsView({
               )}
             </dl>
 
-            {/* Admin Actions */}
-            {isAdmin ? (
+            {/* Admin / Operator Actions */}
+            {effectiveCanVerify ? (
               <form onSubmit={handleAdminSave} className="space-y-4">
-                <h3 className="text-sm font-semibold text-slate-900">Panel Verifikasi Admin</h3>
+                <h3 className="text-sm font-semibold text-slate-900">Panel Verifikasi</h3>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -852,19 +897,23 @@ export function RegistrationsView({
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (window.confirm(`Hapus permanen data ${selectedReg.registrationCode}?`)) {
-                        await onAdminDelete(selectedReg);
-                        setSelectedReg(null);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 px-3 py-2 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Hapus
-                  </button>
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (window.confirm(`Hapus permanen data ${selectedReg.registrationCode}?`)) {
+                          await onAdminDelete(selectedReg);
+                          setSelectedReg(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 px-3 py-2 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Hapus
+                    </button>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="submit"
                     disabled={saving}
@@ -874,6 +923,10 @@ export function RegistrationsView({
                   </button>
                 </div>
               </form>
+            ) : isInstructorView ? (
+              <p className="text-xs text-slate-500 border-t border-slate-100 pt-4">
+                Anda masuk sebagai Instruktur (akses lihat saja untuk peserta terverifikasi).
+              </p>
             ) : (
               <>
                 {selectedReg.status === 'menunggu_pembayaran' && (

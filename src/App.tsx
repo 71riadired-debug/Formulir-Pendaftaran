@@ -7,11 +7,14 @@ import {
   LogIn,
   LogOut,
   Menu,
+  RefreshCw,
   Table2,
+  UserCog,
   UserPlus,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LoginModal } from './components/LoginModal';
 import { OverviewView } from './components/OverviewView';
 import { ProgramsView } from './components/ProgramsView';
 import { RegisterView } from './components/RegisterView';
@@ -24,6 +27,7 @@ import {
 } from './components/SchoolLogo';
 import { SheetsIntegrationView } from './components/SheetsIntegrationView';
 import { StructureView } from './components/StructureView';
+import { UsersView } from './components/UsersView';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { parseFriendlyError } from './lib/firebase';
 import {
@@ -53,14 +57,21 @@ import {
   cancelRegistration,
   createCohort,
   createCourse,
+  createStaffInvite,
   deleteCohort,
   deleteCourse,
+  deleteStaffInvite,
   fetchAuditLogs,
   fetchCohorts,
   fetchCourses,
   fetchRegistrationConfig,
   fetchRegistrations,
+  fetchRoleMembers,
+  fetchStaffInvites,
+  fetchUserProfiles,
+  removeRoleMember,
   saveRegistrationConfig,
+  saveRoleMember,
   seedInitialCatalog,
   submitPaymentProof,
   submitRegistration,
@@ -70,16 +81,21 @@ import {
   type CourseInput,
   type RegistrationCreateInput,
 } from './services/firestoreService';
-import type {
-  AppView,
-  AuditLog,
-  Cohort,
-  Course,
-  PaymentMethod,
-  PaymentStatus,
-  Registration,
-  RegistrationConfig,
-  RegistrationStatus,
+import {
+  USER_ROLE_LABELS,
+  type AppView,
+  type AuditLog,
+  type Cohort,
+  type Course,
+  type PaymentMethod,
+  type PaymentStatus,
+  type Registration,
+  type RegistrationConfig,
+  type RegistrationStatus,
+  type RoleMember,
+  type StaffInvite,
+  type UserProfile,
+  type UserRole,
 } from './types';
 
 const VIEW_LABELS: Record<AppView, string> = {
@@ -88,6 +104,7 @@ const VIEW_LABELS: Record<AppView, string> = {
   programs: 'Program & Jadwal',
   register: 'Pendaftaran Baru',
   registrations: 'Data Pendaftar',
+  users: 'Kelola Pengguna',
   sheets: 'Sheet & Apps Script',
 };
 
@@ -95,16 +112,23 @@ function Workspace() {
   const {
     user,
     authReady,
-    isAdmin,
+    role,
+    isSuperAdmin,
+    isOperatorOrAbove,
+    isInstructorOrAbove,
+    pendingInvite,
+    accountInactive,
     authError,
     signingIn,
     signInWithGoogle,
     logOut,
     clearAuthError,
+    refreshRole,
   } = useAuth();
 
   const [activeView, setActiveView] = useState<AppView>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
 
   const [dbBackend, setDbBackend] = useState<DatabaseBackend>(() => getSavedBackend());
   const [sheetsUrl, setSheetsUrl] = useState<string>(() => getSavedSheetsUrl());
@@ -115,6 +139,11 @@ function Workspace() {
   const [registrations, setRegistrations] = useState<Registration[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [config, setConfig] = useState<RegistrationConfig | null>(null);
+
+  const [usersList, setUsersList] = useState<UserProfile[]>([]);
+  const [roleMembers, setRoleMembers] = useState<RoleMember[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
 
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingPrivate, setLoadingPrivate] = useState(false);
@@ -174,19 +203,19 @@ function Workspace() {
         const regList = await sheetsFetchRegistrations(sheetsUrl, {
           uid: user.uid,
           email: user.email || '',
-          isAdmin,
+          isAdmin: isOperatorOrAbove,
         });
         setRegistrations(regList);
-        if (isAdmin && user.email) {
+        if (isSuperAdmin && user.email) {
           const logs = await sheetsFetchAuditLogs(sheetsUrl, user.email);
           setAuditLogs(logs);
         } else {
           setAuditLogs([]);
         }
       } else {
-        const regList = await fetchRegistrations(isAdmin, user.uid);
+        const regList = await fetchRegistrations(role, user.uid);
         setRegistrations(regList);
-        if (isAdmin) {
+        if (isOperatorOrAbove) {
           const logs = await fetchAuditLogs();
           setAuditLogs(logs);
         } else {
@@ -198,7 +227,31 @@ function Workspace() {
     } finally {
       setLoadingPrivate(false);
     }
-  }, [authReady, user, isAdmin, dbBackend, sheetsUrl]);
+  }, [authReady, user, role, isSuperAdmin, isOperatorOrAbove, dbBackend, sheetsUrl]);
+
+  const loadUsersData = useCallback(async () => {
+    if (!authReady || !user || !isSuperAdmin || dbBackend !== 'firestore') {
+      setUsersList([]);
+      setRoleMembers([]);
+      setStaffInvites([]);
+      return;
+    }
+    setLoadingUsers(true);
+    try {
+      const [profiles, roles, invites] = await Promise.all([
+        fetchUserProfiles(),
+        fetchRoleMembers(),
+        fetchStaffInvites(),
+      ]);
+      setUsersList(profiles);
+      setRoleMembers(roles);
+      setStaffInvites(invites);
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, [authReady, user, isSuperAdmin, dbBackend]);
 
   useEffect(() => {
     void loadPublicData();
@@ -207,6 +260,22 @@ function Workspace() {
   useEffect(() => {
     void loadPrivateData();
   }, [loadPrivateData]);
+
+  useEffect(() => {
+    void loadUsersData();
+  }, [loadUsersData]);
+
+  useEffect(() => {
+    if (activeView === 'users' && !isSuperAdmin) {
+      setActiveView('overview');
+    }
+  }, [activeView, isSuperAdmin]);
+
+  useEffect(() => {
+    if (user && loginModalOpen) {
+      setLoginModalOpen(false);
+    }
+  }, [user, loginModalOpen]);
 
   const navigate = (view: AppView) => {
     setActiveView(view);
@@ -406,6 +475,65 @@ function Workspace() {
     showNotice('Pengaturan pendaftaran berhasil diperbarui.');
   };
 
+  const handleSaveRole = async (input: {
+    uid: string;
+    email: string;
+    displayName: string;
+    role: UserRole;
+    isActive: boolean;
+    notes?: string;
+  }) => {
+    await saveRoleMember(input);
+    await Promise.all([loadUsersData(), loadPrivateData(), refreshRole()]);
+    showNotice(
+      `Peran ${input.displayName} diperbarui ke ${USER_ROLE_LABELS[input.role].label}.`
+    );
+  };
+
+  const handleRemoveRole = async (uid: string, email: string) => {
+    try {
+      await removeRoleMember(uid, email);
+      await Promise.all([loadUsersData(), loadPrivateData()]);
+      showNotice(`Peran khusus ${email} dicabut dan dikembalikan ke Peserta.`);
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleCreateInvite = async (input: {
+    email: string;
+    displayName: string;
+    role: UserRole;
+    notes?: string;
+  }) => {
+    await createStaffInvite(input);
+    await Promise.all([loadUsersData(), loadPrivateData()]);
+    showNotice(`Undangan peran untuk ${input.email} berhasil disimpan.`);
+  };
+
+  const handleDeleteInvite = async (id: string, email: string) => {
+    try {
+      await deleteStaffInvite(id, email);
+      await Promise.all([loadUsersData(), loadPrivateData()]);
+      showNotice(`Undangan untuk ${email} telah dihapus.`);
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleSwitchAccount = async () => {
+    clearAuthError();
+    setGlobalError(null);
+    await signInWithGoogle();
+    setLoginModalOpen(false);
+  };
+
+  const registrationsNavLabel = isOperatorOrAbove
+    ? 'Data Pendaftar'
+    : isInstructorOrAbove
+      ? 'Peserta Kelas'
+      : 'Pendaftaran Saya';
+
   const navItems: { key: AppView; label: string; icon: typeof LayoutDashboard }[] = [
     { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { key: 'structure', label: 'Struktur & Alur', icon: GitBranch },
@@ -413,10 +541,15 @@ function Workspace() {
     { key: 'register', label: 'Pendaftaran Baru', icon: UserPlus },
     {
       key: 'registrations',
-      label: isAdmin ? 'Data Pendaftar' : 'Pendaftaran Saya',
+      label: registrationsNavLabel,
       icon: ClipboardList,
     },
-    { key: 'sheets', label: 'Sheet & Apps Script', icon: Table2 },
+    ...(isSuperAdmin
+      ? [{ key: 'users' as AppView, label: 'Kelola Pengguna', icon: UserCog }]
+      : []),
+    ...(isSuperAdmin || !user
+      ? [{ key: 'sheets' as AppView, label: 'Sheet & Apps Script', icon: Table2 }]
+      : []),
   ];
 
   const displayError = authError || globalError;
@@ -464,35 +597,44 @@ function Workspace() {
 
         <div className="p-4 border-t border-slate-100">
           {user ? (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="px-2">
                 <div className="text-xs font-semibold text-slate-900 truncate">
                   {user.displayName || user.email}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                  {isAdmin ? 'Administrator' : 'Peserta'}
-                  <span className="mx-1.5" aria-hidden="true">·</span>
-                  {user.email}
+                <div className={`text-[11px] font-medium mt-0.5 ${USER_ROLE_LABELS[role].badgeClass}`}>
+                  {USER_ROLE_LABELS[role].label}
                 </div>
+                <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
               </div>
-              <button
-                type="button"
-                onClick={() => void logOut()}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Keluar
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLoginModalOpen(true)}
+                  className="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Ganti Akun
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void logOut()}
+                  className="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" />
+                  Keluar
+                </button>
+              </div>
             </div>
           ) : (
             <button
               type="button"
-              onClick={() => void signInWithGoogle()}
+              onClick={() => setLoginModalOpen(true)}
               disabled={signingIn}
               className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
-              {signingIn ? 'Menghubungkan…' : 'Masuk dengan Google'}
+              {signingIn ? 'Menghubungkan…' : 'Masuk Multi-User'}
             </button>
           )}
         </div>
@@ -546,28 +688,51 @@ function Workspace() {
             </nav>
             <div className="p-4 border-t border-slate-100">
               {user ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    void logOut();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Keluar ({isAdmin ? 'Admin' : 'Peserta'})
-                </button>
+                <div className="space-y-2.5">
+                  <div className="px-1">
+                    <div className="text-xs font-semibold text-slate-900 truncate">
+                      {user.displayName || user.email}
+                    </div>
+                    <div className={`text-[11px] font-medium ${USER_ROLE_LABELS[role].badgeClass}`}>
+                      {USER_ROLE_LABELS[role].label}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setLoginModalOpen(true);
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Ganti Akun
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void logOut();
+                      }}
+                      className="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg whitespace-nowrap cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      Keluar
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <button
                   type="button"
                   onClick={() => {
                     setMobileMenuOpen(false);
-                    void signInWithGoogle();
+                    setLoginModalOpen(true);
                   }}
-                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg cursor-pointer"
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  Masuk dengan Google
+                  Masuk Multi-User
                 </button>
               )}
             </div>
@@ -589,11 +754,13 @@ function Workspace() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm truncate">
-              <span className="text-slate-400 hidden sm:inline">LokaKomputer</span>
+              <span className="text-slate-400 hidden sm:inline">
+                {config?.institutionName || 'LokaKomputer'}
+              </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">/</span>
               <span className="font-semibold text-slate-900 truncate">
-                {activeView === 'registrations' && !isAdmin
-                  ? 'Pendaftaran Saya'
+                {activeView === 'registrations'
+                  ? registrationsNavLabel
                   : VIEW_LABELS[activeView]}
               </span>
             </div>
@@ -649,6 +816,19 @@ function Workspace() {
             </div>
           )}
 
+          {user && accountInactive && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-sm">
+              Akun staff Anda sedang dinonaktifkan oleh Super Admin. Sementara ini akses Anda dibatasi sebagai Peserta.
+            </div>
+          )}
+
+          {user && !accountInactive && pendingInvite && role === 'peserta' && (
+            <div className="bg-blue-50 border border-blue-200 text-blue-900 rounded-xl px-4 py-3 text-sm">
+              Email Anda terdaftar sebagai undangan peran{' '}
+              <strong>{USER_ROLE_LABELS[pendingInvite.role].label}</strong>. Silakan hubungi Super Admin untuk aktivasi peran di menu <strong>Kelola Pengguna</strong>.
+            </div>
+          )}
+
           {activeView === 'overview' && (
             <OverviewView
               courses={courses}
@@ -656,7 +836,7 @@ function Workspace() {
               registrations={registrations}
               config={config}
               schoolLogo={schoolLogo}
-              isAdmin={isAdmin}
+              isAdmin={isOperatorOrAbove}
               isSignedIn={Boolean(user)}
               loading={loadingPublic || loadingPrivate}
               onNavigate={navigate}
@@ -672,7 +852,7 @@ function Workspace() {
             <ProgramsView
               courses={courses}
               cohorts={cohorts}
-              isAdmin={isAdmin}
+              isAdmin={isSuperAdmin}
               loading={loadingPublic}
               onSelectRegisterCohort={handleSelectRegisterCohort}
               onCreateCourse={handleCreateCourse}
@@ -698,7 +878,7 @@ function Workspace() {
               userDisplayName={user?.displayName || ''}
               userEmail={user?.email || ''}
               signingIn={signingIn}
-              onSignIn={signInWithGoogle}
+              onSignIn={async () => setLoginModalOpen(true)}
               onSubmitRegistration={handleSubmitRegistration}
               onNavigate={navigate}
             />
@@ -722,17 +902,52 @@ function Workspace() {
                 setSchoolLogo(getSavedSchoolLogo());
                 showNotice('Logo sekolah dikembalikan ke default.');
               }}
-              isAdmin={isAdmin}
+              isAdmin={isSuperAdmin}
+              canVerify={isOperatorOrAbove}
+              canManageSettings={isSuperAdmin}
+              canViewAudit={isOperatorOrAbove}
+              isInstructorView={role === 'instruktur'}
               isSignedIn={Boolean(user)}
               loading={loadingPrivate}
               signingIn={signingIn}
-              onSignIn={signInWithGoogle}
+              onSignIn={async () => setLoginModalOpen(true)}
               onSubmitPaymentProof={handleSubmitPaymentProof}
               onCancelRegistration={handleCancelRegistration}
               onAdminUpdate={handleAdminUpdateRegistration}
               onAdminDelete={handleAdminDeleteRegistration}
               onSaveConfig={handleSaveConfig}
             />
+          )}
+
+          {activeView === 'users' && isSuperAdmin && (
+            dbBackend === 'firestore' ? (
+              <UsersView
+                users={usersList}
+                roleMembers={roleMembers}
+                staffInvites={staffInvites}
+                loading={loadingUsers}
+                onSaveRole={handleSaveRole}
+                onRemoveRole={handleRemoveRole}
+                onCreateInvite={handleCreateInvite}
+                onDeleteInvite={handleDeleteInvite}
+              />
+            ) : (
+              <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Manajemen Peran Multi-User Menggunakan Firebase Firestore
+                </h2>
+                <p className="text-sm text-slate-600 max-w-xl mx-auto">
+                  Saat ini aplikasi sedang menggunakan backend <strong>Google Sheet &amp; Apps Script</strong>. Beralihlah ke Firebase Firestore dari menu <strong>Sheet &amp; Apps Script</strong> untuk mengelola peran pengguna (Super Admin, Operator, Instruktur, Peserta).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('sheets')}
+                  className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer"
+                >
+                  Buka Pengaturan Database
+                </button>
+              </div>
+            )
           )}
 
           {activeView === 'sheets' && (
@@ -746,6 +961,16 @@ function Workspace() {
             />
           )}
         </main>
+
+        <LoginModal
+          open={loginModalOpen}
+          institutionName={config?.institutionName || 'LokaKomputer'}
+          schoolLogo={schoolLogo}
+          signingIn={signingIn}
+          error={authError}
+          onClose={() => setLoginModalOpen(false)}
+          onSignIn={handleSwitchAccount}
+        />
 
         <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 py-4 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span className="inline-flex items-center gap-2">

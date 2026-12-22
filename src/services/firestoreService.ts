@@ -36,6 +36,10 @@ import type {
   Registration,
   RegistrationConfig,
   RegistrationStatus,
+  RoleMember,
+  StaffInvite,
+  UserProfile,
+  UserRole,
 } from '../types';
 
 export interface CourseInput {
@@ -111,18 +115,26 @@ export async function fetchRegistrationConfig(): Promise<RegistrationConfig | nu
 }
 
 export async function fetchRegistrations(
-  isAdmin: boolean,
+  role: UserRole,
   uid: string
 ): Promise<Registration[]> {
   try {
-    const q = isAdmin
-      ? query(collection(db, 'registrations'), orderBy('createdAt', 'desc'), limit(100))
-      : query(
-          collection(db, 'registrations'),
-          where('applicantUid', '==', uid),
-          orderBy('createdAt', 'desc'),
-          limit(50)
-        );
+    const q =
+      role === 'super_admin' || role === 'operator'
+        ? query(collection(db, 'registrations'), orderBy('createdAt', 'desc'), limit(100))
+        : role === 'instruktur'
+          ? query(
+              collection(db, 'registrations'),
+              where('status', '==', 'terverifikasi'),
+              orderBy('createdAt', 'desc'),
+              limit(100)
+            )
+          : query(
+              collection(db, 'registrations'),
+              where('applicantUid', '==', uid),
+              orderBy('createdAt', 'desc'),
+              limit(50)
+            );
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({
       id: d.id,
@@ -521,5 +533,129 @@ export async function saveRegistrationConfig(
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'registrationConfig/default');
+  }
+}
+
+export async function fetchUserProfiles(): Promise<UserProfile[]> {
+  try {
+    const q = query(collection(db, 'users'), orderBy('lastLoginAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+}
+
+export async function fetchRoleMembers(): Promise<RoleMember[]> {
+  try {
+    const q = query(collection(db, 'roleMembers'), orderBy('updatedAt', 'desc'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<RoleMember, 'id'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'roleMembers');
+  }
+}
+
+export async function saveRoleMember(input: {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  isActive: boolean;
+  notes?: string;
+}): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Anda belum masuk.');
+  try {
+    await setDoc(doc(db, 'roleMembers', input.uid), {
+      uid: input.uid,
+      email: input.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax),
+      displayName: input.displayName.trim().slice(0, BLUEPRINT_LIMITS.fullNameMax),
+      role: input.role,
+      isActive: input.isActive,
+      notes: (input.notes || '').trim().slice(0, 200),
+      updatedBy: currentUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog(
+      'UPDATE_USER_ROLE',
+      'user',
+      input.uid,
+      `Menetapkan peran "${input.role}" (${input.isActive ? 'aktif' : 'nonaktif'}) untuk ${input.email}.`
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `roleMembers/${input.uid}`);
+  }
+}
+
+export async function removeRoleMember(uid: string, email: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'roleMembers', uid));
+    await writeAuditLog(
+      'REMOVE_USER_ROLE',
+      'user',
+      uid,
+      `Mencabut peran khusus untuk ${email} (kembali ke peran Peserta).`
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `roleMembers/${uid}`);
+  }
+}
+
+export async function fetchStaffInvites(): Promise<StaffInvite[]> {
+  try {
+    const q = query(collection(db, 'staffInvites'), orderBy('createdAt', 'desc'), limit(60));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<StaffInvite, 'id'>),
+    }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staffInvites');
+  }
+}
+
+export async function createStaffInvite(input: {
+  email: string;
+  displayName: string;
+  role: UserRole;
+  notes?: string;
+}): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('Anda belum masuk.');
+  try {
+    const docRef = await addDoc(collection(db, 'staffInvites'), {
+      email: input.email.trim().toLowerCase().slice(0, BLUEPRINT_LIMITS.emailMax),
+      displayName: input.displayName.trim().slice(0, BLUEPRINT_LIMITS.fullNameMax),
+      role: input.role,
+      notes: (input.notes || '').trim().slice(0, 200),
+      createdBy: currentUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    await writeAuditLog(
+      'CREATE_STAFF_INVITE',
+      'user',
+      docRef.id,
+      `Mengundang ${input.email.trim().toLowerCase()} dengan peran "${input.role}".`
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'staffInvites');
+  }
+}
+
+export async function deleteStaffInvite(id: string, email: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'staffInvites', id));
+    await writeAuditLog(
+      'DELETE_STAFF_INVITE',
+      'user',
+      id,
+      `Menghapus undangan peran untuk ${email}.`
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `staffInvites/${id}`);
   }
 }

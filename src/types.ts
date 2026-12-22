@@ -36,7 +36,7 @@ export type EducationLevel =
   | 'S1'
   | 'S2/Lainnya';
 
-export type AuditTargetType = 'course' | 'cohort' | 'registration' | 'config';
+export type AuditTargetType = 'course' | 'cohort' | 'registration' | 'config' | 'user';
 
 export interface Course {
   id: string;
@@ -125,12 +125,69 @@ export interface RegistrationConfig {
   updatedAt?: Timestamp | null;
 }
 
+export type UserRole = 'super_admin' | 'operator' | 'instruktur' | 'peserta';
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  createdAt?: Timestamp | null;
+  lastLoginAt?: Timestamp | null;
+}
+
+export interface RoleMember {
+  id: string;
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  isActive: boolean;
+  notes?: string;
+  updatedBy: string;
+  updatedAt?: Timestamp | null;
+}
+
+export interface StaffInvite {
+  id: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  notes?: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+}
+
+export const USER_ROLE_LABELS: Record<UserRole, { label: string; description: string; badgeClass: string }> = {
+  super_admin: {
+    label: 'Super Admin',
+    description: 'Akses penuh: kelola kursus, gelombang, verifikasi pendaftar, pengaturan, dan manajemen peran pengguna.',
+    badgeClass: 'text-blue-700',
+  },
+  operator: {
+    label: 'Operator Pendaftaran',
+    description: 'Kelola gelombang jadwal, verifikasi pembayaran pendaftar, ekspor laporan CSV/Excel, dan log aktivitas.',
+    badgeClass: 'text-emerald-700',
+  },
+  instruktur: {
+    label: 'Instruktur',
+    description: 'Melihat katalog program, jadwal kelas yang berjalan, serta daftar peserta yang telah terverifikasi lunas.',
+    badgeClass: 'text-amber-700',
+  },
+  peserta: {
+    label: 'Peserta',
+    description: 'Mendaftar kursus online, mengirim referensi pembayaran, dan memantau status pendaftaran milik sendiri.',
+    badgeClass: 'text-slate-600',
+  },
+};
+
 export type AppView =
   | 'overview'
   | 'structure'
   | 'programs'
   | 'register'
   | 'registrations'
+  | 'users'
   | 'sheets';
 
 export const ADMIN_EMAIL = '71riadi.red@gmail.com';

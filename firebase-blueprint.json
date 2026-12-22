@@ -133,12 +133,50 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["institutionName", "academicYear", "bankName", "bankAccountNumber", "bankAccountHolder", "contactWhatsapp", "supportEmail", "registrationOpen", "updatedBy", "updatedAt"]
+    },
+    "RoleMember": {
+      "title": "RoleMember",
+      "description": "Penetapan peran akses multi-user berbasis UID yang hanya dapat diubah oleh Super Admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "operator", "instruktur", "peserta"] },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 200 },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "isActive", "updatedBy", "updatedAt"]
+    },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Pra-pendaftaran peran multi-user berdasarkan email sebelum pengguna login pertama kali.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "operator", "instruktur", "peserta"] },
+        "notes": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "createdBy", "createdAt"]
     }
   },
   "firestore": {
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Daftar administrator terverifikasi sistem."
+    },
+    "/roleMembers/{uid}": {
+      "schema": { "$ref": "#/entities/RoleMember" },
+      "description": "Hak akses multi-user aktif per UID (super_admin, operator, instruktur, peserta)."
+    },
+    "/staffInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Daftar email yang diundang dengan peran tertentu oleh Super Admin."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
