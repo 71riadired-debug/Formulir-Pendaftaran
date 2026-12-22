@@ -1,0 +1,778 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BookOpen,
+  ClipboardList,
+  GitBranch,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  Table2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OverviewView } from './components/OverviewView';
+import { ProgramsView } from './components/ProgramsView';
+import { RegisterView } from './components/RegisterView';
+import { RegistrationsView } from './components/RegistrationsView';
+import {
+  getSavedSchoolLogo,
+  resetSchoolLogo,
+  saveSchoolLogo,
+  SchoolLogo,
+} from './components/SchoolLogo';
+import { SheetsIntegrationView } from './components/SheetsIntegrationView';
+import { StructureView } from './components/StructureView';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { parseFriendlyError } from './lib/firebase';
+import {
+  getSavedBackend,
+  getSavedSheetsUrl,
+  saveBackend,
+  saveSheetsUrl,
+  sheetsAdminUpdateRegistration,
+  sheetsCancelRegistration,
+  sheetsCreateRegistration,
+  sheetsDeleteCohort,
+  sheetsDeleteCourse,
+  sheetsDeleteRegistration,
+  sheetsFetchAuditLogs,
+  sheetsFetchCatalog,
+  sheetsFetchRegistrations,
+  sheetsSaveCohort,
+  sheetsSaveConfig,
+  sheetsSaveCourse,
+  sheetsSeedCatalog,
+  sheetsSubmitPaymentProof,
+  type DatabaseBackend,
+} from './services/sheetsService';
+import {
+  adminDeleteRegistration,
+  adminUpdateRegistration,
+  cancelRegistration,
+  createCohort,
+  createCourse,
+  deleteCohort,
+  deleteCourse,
+  fetchAuditLogs,
+  fetchCohorts,
+  fetchCourses,
+  fetchRegistrationConfig,
+  fetchRegistrations,
+  saveRegistrationConfig,
+  seedInitialCatalog,
+  submitPaymentProof,
+  submitRegistration,
+  updateCohort,
+  updateCourse,
+  type CohortInput,
+  type CourseInput,
+  type RegistrationCreateInput,
+} from './services/firestoreService';
+import type {
+  AppView,
+  AuditLog,
+  Cohort,
+  Course,
+  PaymentMethod,
+  PaymentStatus,
+  Registration,
+  RegistrationConfig,
+  RegistrationStatus,
+} from './types';
+
+const VIEW_LABELS: Record<AppView, string> = {
+  overview: 'Ringkasan',
+  structure: 'Struktur & Alur',
+  programs: 'Program & Jadwal',
+  register: 'Pendaftaran Baru',
+  registrations: 'Data Pendaftar',
+  sheets: 'Sheet & Apps Script',
+};
+
+function Workspace() {
+  const {
+    user,
+    authReady,
+    isAdmin,
+    authError,
+    signingIn,
+    signInWithGoogle,
+    logOut,
+    clearAuthError,
+  } = useAuth();
+
+  const [activeView, setActiveView] = useState<AppView>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [dbBackend, setDbBackend] = useState<DatabaseBackend>(() => getSavedBackend());
+  const [sheetsUrl, setSheetsUrl] = useState<string>(() => getSavedSheetsUrl());
+  const [schoolLogo, setSchoolLogo] = useState<string>(() => getSavedSchoolLogo());
+
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [cohorts, setCohorts] = useState<Cohort[]>([]);
+  const [registrations, setRegistrations] = useState<Registration[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [config, setConfig] = useState<RegistrationConfig | null>(null);
+
+  const [loadingPublic, setLoadingPublic] = useState(true);
+  const [loadingPrivate, setLoadingPrivate] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [preselectedCourseId, setPreselectedCourseId] = useState('');
+  const [preselectedCohortId, setPreselectedCohortId] = useState('');
+
+  const actorInfo = {
+    uid: user?.uid || 'guest',
+    email: user?.email || '',
+  };
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    window.setTimeout(() => {
+      setNotice((prev) => (prev === message ? null : prev));
+    }, 3500);
+  }, []);
+
+  const loadPublicData = useCallback(async () => {
+    setLoadingPublic(true);
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        const res = await sheetsFetchCatalog(sheetsUrl);
+        setCourses(res.courses);
+        setCohorts(res.cohorts);
+        setConfig(res.config);
+      } else {
+        const [cList, chList, cfg] = await Promise.all([
+          fetchCourses(),
+          fetchCohorts(),
+          fetchRegistrationConfig(),
+        ]);
+        setCourses(cList);
+        setCohorts(chList);
+        setConfig(cfg);
+      }
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    } finally {
+      setLoadingPublic(false);
+    }
+  }, [dbBackend, sheetsUrl]);
+
+  const loadPrivateData = useCallback(async () => {
+    if (!authReady || !user) {
+      setRegistrations([]);
+      setAuditLogs([]);
+      return;
+    }
+    setLoadingPrivate(true);
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        const regList = await sheetsFetchRegistrations(sheetsUrl, {
+          uid: user.uid,
+          email: user.email || '',
+          isAdmin,
+        });
+        setRegistrations(regList);
+        if (isAdmin && user.email) {
+          const logs = await sheetsFetchAuditLogs(sheetsUrl, user.email);
+          setAuditLogs(logs);
+        } else {
+          setAuditLogs([]);
+        }
+      } else {
+        const regList = await fetchRegistrations(isAdmin, user.uid);
+        setRegistrations(regList);
+        if (isAdmin) {
+          const logs = await fetchAuditLogs();
+          setAuditLogs(logs);
+        } else {
+          setAuditLogs([]);
+        }
+      }
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    } finally {
+      setLoadingPrivate(false);
+    }
+  }, [authReady, user, isAdmin, dbBackend, sheetsUrl]);
+
+  useEffect(() => {
+    void loadPublicData();
+  }, [loadPublicData]);
+
+  useEffect(() => {
+    void loadPrivateData();
+  }, [loadPrivateData]);
+
+  const navigate = (view: AppView) => {
+    setActiveView(view);
+    setMobileMenuOpen(false);
+    setGlobalError(null);
+  };
+
+  const handleSelectRegisterCohort = (courseId: string, cohortId: string) => {
+    setPreselectedCourseId(courseId);
+    setPreselectedCohortId(cohortId);
+    navigate('register');
+  };
+
+  const handleActivateSheets = async (url: string) => {
+    saveSheetsUrl(url);
+    saveBackend('sheets');
+    setSheetsUrl(url);
+    setDbBackend('sheets');
+    setGlobalError(null);
+    showNotice('Database beralih ke Google Sheet & Google Apps Script.');
+  };
+
+  const handleSwitchToFirestore = () => {
+    saveBackend('firestore');
+    setDbBackend('firestore');
+    setGlobalError(null);
+    showNotice('Database beralih kembali ke Firebase Firestore.');
+  };
+
+  const handleSeedCatalog = async () => {
+    setSeeding(true);
+    setGlobalError(null);
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        await sheetsSeedCatalog(sheetsUrl, actorInfo);
+      } else {
+        await seedInitialCatalog();
+      }
+      await Promise.all([loadPublicData(), loadPrivateData()]);
+      showNotice('Data awal program kursus dan gelombang berhasil dimuat.');
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleCreateCourse = async (input: CourseInput) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSaveCourse(sheetsUrl, actorInfo, input);
+    } else {
+      await createCourse(input);
+    }
+    await Promise.all([loadPublicData(), loadPrivateData()]);
+    showNotice('Program kursus baru berhasil ditambahkan.');
+  };
+
+  const handleUpdateCourse = async (id: string, input: CourseInput) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSaveCourse(sheetsUrl, actorInfo, input, id);
+    } else {
+      await updateCourse(id, input);
+    }
+    await Promise.all([loadPublicData(), loadPrivateData()]);
+    showNotice('Perubahan program kursus berhasil disimpan.');
+  };
+
+  const handleDeleteCourse = async (id: string, title: string) => {
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        await sheetsDeleteCourse(sheetsUrl, actorInfo, id, title);
+      } else {
+        await deleteCourse(id, title);
+      }
+      await Promise.all([loadPublicData(), loadPrivateData()]);
+      showNotice('Program kursus berhasil dihapus.');
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleCreateCohort = async (input: CohortInput) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSaveCohort(sheetsUrl, actorInfo, input);
+    } else {
+      await createCohort(input);
+    }
+    await Promise.all([loadPublicData(), loadPrivateData()]);
+    showNotice('Gelombang jadwal baru berhasil dibuat.');
+  };
+
+  const handleUpdateCohort = async (id: string, input: CohortInput) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSaveCohort(sheetsUrl, actorInfo, input, id);
+    } else {
+      await updateCohort(id, input);
+    }
+    await Promise.all([loadPublicData(), loadPrivateData()]);
+    showNotice('Perubahan gelombang jadwal berhasil disimpan.');
+  };
+
+  const handleDeleteCohort = async (id: string, batchName: string) => {
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        await sheetsDeleteCohort(sheetsUrl, actorInfo, id, batchName);
+      } else {
+        await deleteCohort(id, batchName);
+      }
+      await Promise.all([loadPublicData(), loadPrivateData()]);
+      showNotice('Gelombang jadwal berhasil dihapus.');
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleSubmitRegistration = async (input: RegistrationCreateInput) => {
+    const result =
+      dbBackend === 'sheets' && sheetsUrl
+        ? await sheetsCreateRegistration(sheetsUrl, actorInfo, input)
+        : await submitRegistration(input);
+    await loadPrivateData();
+    showNotice(`Pendaftaran ${result.registrationCode} berhasil dikirim.`);
+    return result;
+  };
+
+  const handleSubmitPaymentProof = async (
+    registrationId: string,
+    method: Exclude<PaymentMethod, ''>,
+    ref: string,
+    notes: string
+  ) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSubmitPaymentProof(sheetsUrl, actorInfo, registrationId, method, ref, notes);
+    } else {
+      await submitPaymentProof(registrationId, method, ref, notes);
+    }
+    await loadPrivateData();
+    showNotice('Referensi pembayaran berhasil dikirim untuk diverifikasi admin.');
+  };
+
+  const handleCancelRegistration = async (registrationId: string) => {
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        await sheetsCancelRegistration(sheetsUrl, actorInfo, registrationId);
+      } else {
+        await cancelRegistration(registrationId);
+      }
+      await loadPrivateData();
+      showNotice('Pendaftaran berhasil dibatalkan.');
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleAdminUpdateRegistration = async (
+    reg: Registration,
+    updates: {
+      status: RegistrationStatus;
+      paymentStatus: PaymentStatus;
+      adminNotes: string;
+      cohortId?: string;
+      cohortName?: string;
+    }
+  ) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsAdminUpdateRegistration(sheetsUrl, actorInfo, reg, updates);
+    } else {
+      await adminUpdateRegistration(reg, updates);
+    }
+    await loadPrivateData();
+    showNotice(`Status pendaftaran ${reg.registrationCode} berhasil diperbarui.`);
+  };
+
+  const handleAdminDeleteRegistration = async (reg: Registration) => {
+    try {
+      if (dbBackend === 'sheets' && sheetsUrl) {
+        await sheetsDeleteRegistration(sheetsUrl, actorInfo, reg);
+      } else {
+        await adminDeleteRegistration(reg);
+      }
+      await loadPrivateData();
+      showNotice(`Data pendaftaran ${reg.registrationCode} telah dihapus.`);
+    } catch (err) {
+      setGlobalError(parseFriendlyError(err));
+    }
+  };
+
+  const handleSaveConfig = async (
+    cfg: Omit<RegistrationConfig, 'updatedBy' | 'updatedAt'>
+  ) => {
+    if (dbBackend === 'sheets' && sheetsUrl) {
+      await sheetsSaveConfig(sheetsUrl, actorInfo, cfg);
+    } else {
+      await saveRegistrationConfig(cfg);
+    }
+    await Promise.all([loadPublicData(), loadPrivateData()]);
+    showNotice('Pengaturan pendaftaran berhasil diperbarui.');
+  };
+
+  const navItems: { key: AppView; label: string; icon: typeof LayoutDashboard }[] = [
+    { key: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+    { key: 'structure', label: 'Struktur & Alur', icon: GitBranch },
+    { key: 'programs', label: 'Program & Jadwal', icon: BookOpen },
+    { key: 'register', label: 'Pendaftaran Baru', icon: UserPlus },
+    {
+      key: 'registrations',
+      label: isAdmin ? 'Data Pendaftar' : 'Pendaftaran Saya',
+      icon: ClipboardList,
+    },
+    { key: 'sheets', label: 'Sheet & Apps Script', icon: Table2 },
+  ];
+
+  const displayError = authError || globalError;
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
+        <div className="h-16 px-5 flex items-center border-b border-slate-100">
+          <button
+            type="button"
+            onClick={() => navigate('overview')}
+            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <SchoolLogo
+              src={schoolLogo}
+              alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+              className="w-8 h-8"
+            />
+            {config?.institutionName || 'LokaKomputer'}
+          </button>
+        </div>
+
+        <nav className="flex-1 p-4 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.key)}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-slate-100">
+          {user ? (
+            <div className="space-y-3">
+              <div className="px-2">
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {user.displayName || user.email}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  {isAdmin ? 'Administrator' : 'Peserta'}
+                  <span className="mx-1.5" aria-hidden="true">·</span>
+                  {user.email}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void logOut()}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Keluar
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              disabled={signingIn}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              {signingIn ? 'Menghubungkan…' : 'Masuk dengan Google'}
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-white h-full flex flex-col border-r border-slate-200 z-10">
+            <div className="h-16 px-5 flex items-center justify-between border-b border-slate-100">
+              <span className="flex items-center gap-2.5 text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
+                <SchoolLogo
+                  src={schoolLogo}
+                  alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+                  className="w-7 h-7"
+                />
+                {config?.institutionName || 'LokaKomputer'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <nav className="flex-1 p-4 space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeView === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => navigate(item.key)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-4 border-t border-slate-100">
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void logOut();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Keluar ({isAdmin ? 'Admin' : 'Peserta'})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void signInWithGoogle();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  Masuk dengan Google
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="h-16 bg-white border-b border-slate-200 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka menu navigasi"
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 text-sm truncate">
+              <span className="text-slate-400 hidden sm:inline">LokaKomputer</span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">/</span>
+              <span className="font-semibold text-slate-900 truncate">
+                {activeView === 'registrations' && !isAdmin
+                  ? 'Pendaftaran Saya'
+                  : VIEW_LABELS[activeView]}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {activeView !== 'register' && (
+              <button
+                type="button"
+                onClick={() => navigate('register')}
+                className="px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Daftar Kursus
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Feedback Banners */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+          {displayError && (
+            <div
+              role="alert"
+              className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-4"
+            >
+              <span>{displayError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setGlobalError(null);
+                  clearAuthError();
+                }}
+                className="text-rose-700 hover:bg-rose-100 p-1 rounded cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {notice && (
+            <div
+              role="status"
+              className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl px-4 py-3 text-sm flex items-center justify-between gap-4"
+            >
+              <span>{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="text-emerald-700 hover:bg-emerald-100 p-1 rounded cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {activeView === 'overview' && (
+            <OverviewView
+              courses={courses}
+              cohorts={cohorts}
+              registrations={registrations}
+              config={config}
+              schoolLogo={schoolLogo}
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              loading={loadingPublic || loadingPrivate}
+              onNavigate={navigate}
+              onSelectRegisterCohort={handleSelectRegisterCohort}
+              onSeedCatalog={handleSeedCatalog}
+              seeding={seeding}
+            />
+          )}
+
+          {activeView === 'structure' && <StructureView />}
+
+          {activeView === 'programs' && (
+            <ProgramsView
+              courses={courses}
+              cohorts={cohorts}
+              isAdmin={isAdmin}
+              loading={loadingPublic}
+              onSelectRegisterCohort={handleSelectRegisterCohort}
+              onCreateCourse={handleCreateCourse}
+              onUpdateCourse={handleUpdateCourse}
+              onDeleteCourse={handleDeleteCourse}
+              onCreateCohort={handleCreateCohort}
+              onUpdateCohort={handleUpdateCohort}
+              onDeleteCohort={handleDeleteCohort}
+              onSeedCatalog={handleSeedCatalog}
+              seeding={seeding}
+            />
+          )}
+
+          {activeView === 'register' && (
+            <RegisterView
+              courses={courses}
+              cohorts={cohorts}
+              config={config}
+              schoolLogo={schoolLogo}
+              preselectedCourseId={preselectedCourseId}
+              preselectedCohortId={preselectedCohortId}
+              isSignedIn={Boolean(user)}
+              userDisplayName={user?.displayName || ''}
+              userEmail={user?.email || ''}
+              signingIn={signingIn}
+              onSignIn={signInWithGoogle}
+              onSubmitRegistration={handleSubmitRegistration}
+              onNavigate={navigate}
+            />
+          )}
+
+          {activeView === 'registrations' && (
+            <RegistrationsView
+              registrations={registrations}
+              courses={courses}
+              cohorts={cohorts}
+              auditLogs={auditLogs}
+              config={config}
+              schoolLogo={schoolLogo}
+              onUpdateSchoolLogo={(dataUrl) => {
+                saveSchoolLogo(dataUrl);
+                setSchoolLogo(dataUrl);
+                showNotice('Logo sekolah berhasil diperbarui.');
+              }}
+              onResetSchoolLogo={() => {
+                resetSchoolLogo();
+                setSchoolLogo(getSavedSchoolLogo());
+                showNotice('Logo sekolah dikembalikan ke default.');
+              }}
+              isAdmin={isAdmin}
+              isSignedIn={Boolean(user)}
+              loading={loadingPrivate}
+              signingIn={signingIn}
+              onSignIn={signInWithGoogle}
+              onSubmitPaymentProof={handleSubmitPaymentProof}
+              onCancelRegistration={handleCancelRegistration}
+              onAdminUpdate={handleAdminUpdateRegistration}
+              onAdminDelete={handleAdminDeleteRegistration}
+              onSaveConfig={handleSaveConfig}
+            />
+          )}
+
+          {activeView === 'sheets' && (
+            <SheetsIntegrationView
+              dbBackend={dbBackend}
+              sheetsUrl={sheetsUrl}
+              onActivateSheets={handleActivateSheets}
+              onSwitchToFirestore={handleSwitchToFirestore}
+              onSeedSheets={handleSeedCatalog}
+              seeding={seeding}
+            />
+          )}
+        </main>
+
+        <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 py-4 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <SchoolLogo
+              src={schoolLogo}
+              alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+              className="w-5 h-5"
+            />
+            © 2027 {config?.institutionName || 'LokaKomputer'}. Sistem Manajemen Pendaftaran Kursus Komputer.
+          </span>
+          {config && (
+            <span>
+              Layanan: {config.contactWhatsapp} · {config.supportEmail}
+            </span>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AuthProvider>
+        <Workspace />
+      </AuthProvider>
+    </ErrorBoundary>
+  );
+}

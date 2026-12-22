@@ -1,0 +1,339 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything unless explicitly allowed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == '71riadi.red@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 160 && val.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'lastLoginAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'lastLoginAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidEmail(data.email)
+        && isOptionalString(data, 'photoURL', 500)
+        && data.createdAt is timestamp
+        && data.lastLoginAt is timestamp;
+    }
+
+    function isValidCourse(data) {
+      return data.keys().hasAll([
+          'code', 'title', 'category', 'level', 'durationWeeks', 'sessionsCount',
+          'feeIdr', 'description', 'syllabusSummary', 'isActive', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'title', 'category', 'level', 'durationWeeks', 'sessionsCount',
+          'feeIdr', 'description', 'syllabusSummary', 'imageUrl', 'isActive',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.category in ['Perkantoran', 'Pemrograman', 'Desain Grafis', 'Data & Analitik', 'Jaringan']
+        && data.level in ['Pemula', 'Menengah', 'Lanjutan']
+        && data.durationWeeks is number && data.durationWeeks >= 1 && data.durationWeeks <= 104
+        && data.sessionsCount is number && data.sessionsCount >= 1 && data.sessionsCount <= 300
+        && data.feeIdr is number && data.feeIdr >= 0 && data.feeIdr <= 100000000
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1200
+        && data.syllabusSummary is string && data.syllabusSummary.size() >= 5 && data.syllabusSummary.size() <= 1000
+        && isOptionalString(data, 'imageUrl', 400)
+        && data.isActive is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCohort(data) {
+      return data.keys().hasAll([
+          'courseId', 'courseTitle', 'batchName', 'instructorName', 'mode',
+          'scheduleText', 'startDate', 'endDate', 'capacity', 'enrolledCount',
+          'status', 'meetingLocation', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'courseId', 'courseTitle', 'batchName', 'instructorName', 'mode',
+          'scheduleText', 'startDate', 'endDate', 'capacity', 'enrolledCount',
+          'status', 'meetingLocation', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.courseId)
+        && data.courseTitle is string && data.courseTitle.size() >= 2 && data.courseTitle.size() <= 120
+        && data.batchName is string && data.batchName.size() >= 2 && data.batchName.size() <= 80
+        && data.instructorName is string && data.instructorName.size() >= 2 && data.instructorName.size() <= 100
+        && data.mode in ['Online Live', 'Tatap Muka', 'Hybrid']
+        && data.scheduleText is string && data.scheduleText.size() >= 4 && data.scheduleText.size() <= 120
+        && data.startDate is string && data.startDate.size() == 10 && data.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.endDate is string && data.endDate.size() == 10 && data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 500
+        && data.enrolledCount is number && data.enrolledCount >= 0 && data.enrolledCount <= data.capacity
+        && data.status in ['dibuka', 'penuh', 'berlangsung', 'selesai', 'ditutup']
+        && data.meetingLocation is string && data.meetingLocation.size() >= 2 && data.meetingLocation.size() <= 160
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRegistration(data) {
+      return data.keys().hasAll([
+          'registrationCode', 'applicantUid', 'courseId', 'courseTitle',
+          'cohortId', 'cohortName', 'feeIdr', 'fullName', 'email', 'phone',
+          'educationLevel', 'city', 'status', 'paymentStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'registrationCode', 'applicantUid', 'courseId', 'courseTitle',
+          'cohortId', 'cohortName', 'feeIdr', 'fullName', 'email', 'phone',
+          'educationLevel', 'occupation', 'city', 'motivation', 'status',
+          'paymentStatus', 'paymentMethod', 'paymentRef', 'paymentNotes',
+          'adminNotes', 'createdAt', 'updatedAt'
+        ])
+        && data.registrationCode is string && data.registrationCode.size() >= 6 && data.registrationCode.size() <= 32 && data.registrationCode.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.applicantUid)
+        && isValidId(data.courseId)
+        && data.courseTitle is string && data.courseTitle.size() >= 2 && data.courseTitle.size() <= 120
+        && isValidId(data.cohortId)
+        && data.cohortName is string && data.cohortName.size() >= 2 && data.cohortName.size() <= 80
+        && data.feeIdr is number && data.feeIdr >= 0 && data.feeIdr <= 100000000
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && isValidEmail(data.email)
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 24 && data.phone.matches('^[0-9+\\-\\s]+$')
+        && data.educationLevel in ['SMP/Sederajat', 'SMA/SMK', 'D3', 'S1', 'S2/Lainnya']
+        && isOptionalString(data, 'occupation', 80)
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && isOptionalString(data, 'motivation', 500)
+        && data.status in ['menunggu_pembayaran', 'menunggu_verifikasi', 'terverifikasi', 'daftar_tunggu', 'ditolak', 'dibatalkan']
+        && data.paymentStatus in ['belum_bayar', 'menunggu_verifikasi', 'lunas', 'ditolak']
+        && (!('paymentMethod' in data) || data.paymentMethod in ['', 'Transfer Bank', 'Virtual Account', 'QRIS'])
+        && isOptionalString(data, 'paymentRef', 80)
+        && isOptionalString(data, 'paymentNotes', 400)
+        && isOptionalString(data, 'adminNotes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && isValidEmail(data.actorEmail)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+        && data.targetType in ['course', 'cohort', 'registration', 'config']
+        && isValidId(data.targetId)
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRegistrationConfig(data) {
+      return data.keys().hasAll([
+          'institutionName', 'academicYear', 'bankName', 'bankAccountNumber',
+          'bankAccountHolder', 'contactWhatsapp', 'supportEmail',
+          'registrationOpen', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'institutionName', 'academicYear', 'bankName', 'bankAccountNumber',
+          'bankAccountHolder', 'contactWhatsapp', 'supportEmail',
+          'registrationOpen', 'updatedBy', 'updatedAt'
+        ])
+        && data.institutionName is string && data.institutionName.size() >= 2 && data.institutionName.size() <= 120
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 40
+        && data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 60
+        && data.bankAccountNumber is string && data.bankAccountNumber.size() >= 5 && data.bankAccountNumber.size() <= 40
+        && data.bankAccountHolder is string && data.bankAccountHolder.size() >= 2 && data.bankAccountHolder.size() <= 120
+        && data.contactWhatsapp is string && data.contactWhatsapp.size() >= 8 && data.contactWhatsapp.size() <= 24
+        && isValidEmail(data.supportEmail)
+        && data.registrationOpen is bool
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- Collections ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().lastLoginAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastLoginAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'lastLoginAt']);
+      allow delete: if false;
+    }
+
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(courseId)
+        && isValidCourse(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'title', 'category', 'level', 'durationWeeks', 'sessionsCount',
+          'feeIdr', 'description', 'syllabusSummary', 'imageUrl', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(courseId);
+    }
+
+    match /cohorts/{cohortId} {
+      allow get: if isValidId(cohortId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(cohortId)
+        && isValidCohort(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isAdmin()
+        && isValidId(cohortId)
+        && isValidCohort(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'courseId', 'courseTitle', 'batchName', 'instructorName', 'mode',
+          'scheduleText', 'startDate', 'endDate', 'capacity', 'enrolledCount',
+          'status', 'meetingLocation', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(cohortId);
+    }
+
+    match /registrations/{registrationId} {
+      allow get: if isValidId(registrationId) && (
+        isAdmin() || (isSignedIn() && existing().applicantUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.applicantUid == request.auth.uid);
+      allow create: if isVerified()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().applicantUid == request.auth.uid
+        && incoming().status == 'menunggu_pembayaran'
+        && incoming().paymentStatus == 'belum_bayar'
+        && (!('adminNotes' in incoming()) || incoming().adminNotes == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/courses/$(incoming().courseId))
+        && exists(/databases/$(database)/documents/cohorts/$(incoming().cohortId));
+      allow update: if isVerified()
+        && isValidId(registrationId)
+        && isValidRegistration(incoming())
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().registrationCode == existing().registrationCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin verifies, updates payment, moves cohort, or adds notes
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'paymentStatus', 'cohortId', 'cohortName', 'adminNotes', 'updatedAt'
+          ])) ||
+          // Action 2: Applicant submits payment reference while waiting for payment
+          (existing().applicantUid == request.auth.uid
+            && existing().status == 'menunggu_pembayaran'
+            && incoming().status == 'menunggu_verifikasi'
+            && incoming().paymentStatus == 'menunggu_verifikasi'
+            && incoming().paymentMethod in ['Transfer Bank', 'Virtual Account', 'QRIS']
+            && ('paymentRef' in incoming()) && incoming().paymentRef.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentMethod', 'paymentRef', 'paymentNotes', 'paymentStatus', 'status', 'updatedAt'
+            ])) ||
+          // Action 3: Applicant cancels before terminal verification/rejection
+          (existing().applicantUid == request.auth.uid
+            && existing().status in ['menunggu_pembayaran', 'menunggu_verifikasi']
+            && incoming().status == 'dibatalkan'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(registrationId);
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /registrationConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isAdmin()
+        && isValidId(configId)
+        && isValidRegistrationConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(configId)
+        && isValidRegistrationConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'institutionName', 'academicYear', 'bankName', 'bankAccountNumber',
+          'bankAccountHolder', 'contactWhatsapp', 'supportEmail',
+          'registrationOpen', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LokaKomputer",
+  "description": "Struktur dan sistem manajemen pendaftaran online kursus komputer lengkap dengan katalog program, penjadwalan gelombang, formulir registrasi, dan verifikasi admin.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
