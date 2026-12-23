@@ -187,7 +187,10 @@ export type AppView =
   | 'programs'
   | 'register'
   | 'registrations'
+  | 'payments'
+  | 'login'
   | 'users'
+  | 'settings'
   | 'sheets';
 
 export const ADMIN_EMAIL = '71riadi.red@gmail.com';

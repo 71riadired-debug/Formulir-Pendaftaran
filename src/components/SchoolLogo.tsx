@@ -3,17 +3,35 @@ import { useEffect, useState } from 'react';
 export const DEFAULT_SCHOOL_LOGO =
   '/src/assets/images/school_logo_emblem_1797955118455.jpg';
 
+export const DEFAULT_INSTITUTION_NAME = 'LokaKomputer';
+
 const STORAGE_KEY_LOGO = 'lokakomputer_school_logo';
+const STORAGE_KEY_NAME = 'lokakomputer_institution_name';
+
+export function isSafeLogoUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/src/assets/')) return true;
+  if (trimmed.startsWith('data:image/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 export function getSavedSchoolLogo(): string {
   try {
-    return window.localStorage.getItem(STORAGE_KEY_LOGO) || DEFAULT_SCHOOL_LOGO;
+    const saved = window.localStorage.getItem(STORAGE_KEY_LOGO);
+    return saved && isSafeLogoUrl(saved) ? saved : DEFAULT_SCHOOL_LOGO;
   } catch {
     return DEFAULT_SCHOOL_LOGO;
   }
 }
 
 export function saveSchoolLogo(dataUrl: string): void {
+  if (!isSafeLogoUrl(dataUrl)) return;
   try {
     window.localStorage.setItem(STORAGE_KEY_LOGO, dataUrl);
   } catch {
@@ -24,6 +42,36 @@ export function saveSchoolLogo(dataUrl: string): void {
 export function resetSchoolLogo(): void {
   try {
     window.localStorage.removeItem(STORAGE_KEY_LOGO);
+  } catch {
+    // Abaikan
+  }
+}
+
+export function getSavedInstitutionName(): string {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY_NAME) || DEFAULT_INSTITUTION_NAME;
+  } catch {
+    return DEFAULT_INSTITUTION_NAME;
+  }
+}
+
+export function saveInstitutionName(name: string): void {
+  const clean = name.trim();
+  if (!clean) return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY_NAME, clean);
+  } catch {
+    // Abaikan
+  }
+}
+
+export function applyFavicon(src: string): void {
+  if (!isSafeLogoUrl(src)) return;
+  try {
+    const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (link) {
+      link.href = src;
+    }
   } catch {
     // Abaikan
   }

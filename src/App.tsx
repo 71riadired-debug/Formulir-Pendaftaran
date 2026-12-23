@@ -8,28 +8,42 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  Settings,
   Table2,
   UserCog,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginModal } from './components/LoginModal';
+import { LoginView } from './components/LoginView';
 import { OverviewView } from './components/OverviewView';
+import { PaymentMethodsView } from './components/PaymentMethodsView';
 import { ProgramsView } from './components/ProgramsView';
 import { RegisterView } from './components/RegisterView';
 import { RegistrationsView } from './components/RegistrationsView';
 import {
+  applyFavicon,
+  getSavedInstitutionName,
   getSavedSchoolLogo,
   resetSchoolLogo,
+  saveInstitutionName,
   saveSchoolLogo,
   SchoolLogo,
 } from './components/SchoolLogo';
+import { SettingsView } from './components/SettingsView';
 import { SheetsIntegrationView } from './components/SheetsIntegrationView';
 import { StructureView } from './components/StructureView';
 import { UsersView } from './components/UsersView';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { parseFriendlyError } from './lib/firebase';
+import {
+  loadPaymentChannels,
+  resetPaymentChannels,
+  savePaymentChannels,
+  type PaymentChannel,
+} from './lib/paymentMethods';
 import {
   getSavedBackend,
   getSavedSheetsUrl,
@@ -104,7 +118,10 @@ const VIEW_LABELS: Record<AppView, string> = {
   programs: 'Program & Jadwal',
   register: 'Pendaftaran Baru',
   registrations: 'Data Pendaftar',
+  payments: 'Metode Pembayaran',
+  login: 'Login Multi-User',
   users: 'Kelola Pengguna',
+  settings: 'Pengaturan Lembaga',
   sheets: 'Sheet & Apps Script',
 };
 
@@ -133,6 +150,12 @@ function Workspace() {
   const [dbBackend, setDbBackend] = useState<DatabaseBackend>(() => getSavedBackend());
   const [sheetsUrl, setSheetsUrl] = useState<string>(() => getSavedSheetsUrl());
   const [schoolLogo, setSchoolLogo] = useState<string>(() => getSavedSchoolLogo());
+  const [institutionNameCache, setInstitutionNameCache] = useState<string>(() =>
+    getSavedInstitutionName()
+  );
+  const [paymentChannels, setPaymentChannels] = useState<PaymentChannel[]>(() =>
+    loadPaymentChannels(null, getSavedInstitutionName())
+  );
 
   const [courses, setCourses] = useState<Course[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
@@ -266,10 +289,32 @@ function Workspace() {
   }, [loadUsersData]);
 
   useEffect(() => {
-    if (activeView === 'users' && !isSuperAdmin) {
+    if ((activeView === 'users' || activeView === 'settings') && !isSuperAdmin) {
       setActiveView('overview');
     }
   }, [activeView, isSuperAdmin]);
+
+  const effectiveInstitutionName =
+    config?.institutionName || institutionNameCache || 'LokaKomputer';
+
+  useEffect(() => {
+    if (config?.institutionName) {
+      setInstitutionNameCache(config.institutionName);
+      saveInstitutionName(config.institutionName);
+    }
+  }, [config?.institutionName]);
+
+  useEffect(() => {
+    document.title = `${effectiveInstitutionName} — Manajemen Pendaftaran Kursus Komputer`;
+  }, [effectiveInstitutionName]);
+
+  useEffect(() => {
+    applyFavicon(schoolLogo);
+  }, [schoolLogo]);
+
+  useEffect(() => {
+    setPaymentChannels(loadPaymentChannels(config, effectiveInstitutionName));
+  }, [config, effectiveInstitutionName]);
 
   useEffect(() => {
     if (user && loginModalOpen) {
@@ -281,6 +326,7 @@ function Workspace() {
     setActiveView(view);
     setMobileMenuOpen(false);
     setGlobalError(null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleSelectRegisterCohort = (courseId: string, cohortId: string) => {
@@ -466,13 +512,15 @@ function Workspace() {
   const handleSaveConfig = async (
     cfg: Omit<RegistrationConfig, 'updatedBy' | 'updatedAt'>
   ) => {
+    saveInstitutionName(cfg.institutionName);
+    setInstitutionNameCache(cfg.institutionName.trim());
     if (dbBackend === 'sheets' && sheetsUrl) {
       await sheetsSaveConfig(sheetsUrl, actorInfo, cfg);
     } else {
       await saveRegistrationConfig(cfg);
     }
     await Promise.all([loadPublicData(), loadPrivateData()]);
-    showNotice('Pengaturan pendaftaran berhasil diperbarui.');
+    showNotice('Identitas lembaga dan pengaturan pendaftaran berhasil diperbarui.');
   };
 
   const handleSaveRole = async (input: {
@@ -544,8 +592,13 @@ function Workspace() {
       label: registrationsNavLabel,
       icon: ClipboardList,
     },
+    { key: 'payments', label: 'Metode Pembayaran', icon: Wallet },
+    { key: 'login', label: 'Login Multi-User', icon: LogIn },
     ...(isSuperAdmin
-      ? [{ key: 'users' as AppView, label: 'Kelola Pengguna', icon: UserCog }]
+      ? [
+          { key: 'users' as AppView, label: 'Kelola Pengguna', icon: UserCog },
+          { key: 'settings' as AppView, label: 'Pengaturan Lembaga', icon: Settings },
+        ]
       : []),
     ...(isSuperAdmin || !user
       ? [{ key: 'sheets' as AppView, label: 'Sheet & Apps Script', icon: Table2 }]
@@ -566,10 +619,10 @@ function Workspace() {
           >
             <SchoolLogo
               src={schoolLogo}
-              alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+              alt={`Logo ${effectiveInstitutionName}`}
               className="w-8 h-8"
             />
-            {config?.institutionName || 'LokaKomputer'}
+            <span className="truncate">{effectiveInstitutionName}</span>
           </button>
         </div>
 
@@ -610,7 +663,7 @@ function Workspace() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setLoginModalOpen(true)}
+                  onClick={() => navigate('login')}
                   className="flex items-center justify-center gap-1.5 px-2 py-2 text-[11px] font-medium text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
@@ -629,7 +682,7 @@ function Workspace() {
           ) : (
             <button
               type="button"
-              onClick={() => setLoginModalOpen(true)}
+              onClick={() => navigate('login')}
               disabled={signingIn}
               className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
@@ -652,10 +705,10 @@ function Workspace() {
               <span className="flex items-center gap-2.5 text-base font-bold tracking-tight text-slate-900 whitespace-nowrap">
                 <SchoolLogo
                   src={schoolLogo}
-                  alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+                  alt={`Logo ${effectiveInstitutionName}`}
                   className="w-7 h-7"
                 />
-                {config?.institutionName || 'LokaKomputer'}
+                <span className="truncate">{effectiveInstitutionName}</span>
               </span>
               <button
                 type="button"
@@ -700,10 +753,7 @@ function Workspace() {
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setLoginModalOpen(true);
-                      }}
+                      onClick={() => navigate('login')}
                       className="flex items-center justify-center gap-1.5 px-2 py-2 text-xs font-medium text-slate-700 border border-slate-200 rounded-lg whitespace-nowrap cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
@@ -725,10 +775,7 @@ function Workspace() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    setLoginModalOpen(true);
-                  }}
+                  onClick={() => navigate('login')}
                   className="w-full flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-white bg-slate-900 rounded-lg whitespace-nowrap cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5" />
@@ -743,19 +790,19 @@ function Workspace() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 sm:h-16 bg-white border-b border-slate-200 sticky top-0 z-20 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+              className="lg:hidden p-2 -ml-1 text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="flex items-center gap-2 text-sm truncate">
-              <span className="text-slate-400 hidden sm:inline">
-                {config?.institutionName || 'LokaKomputer'}
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="text-slate-400 hidden sm:inline shrink-0">
+                {effectiveInstitutionName}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">/</span>
               <span className="font-semibold text-slate-900 truncate">
@@ -766,12 +813,22 @@ function Workspace() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {activeView !== 'login' && (
+              <button
+                type="button"
+                onClick={() => navigate('login')}
+                className="hidden sm:flex px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer items-center gap-1.5"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                {user ? USER_ROLE_LABELS[role].label : 'Login Multi-User'}
+              </button>
+            )}
             {activeView !== 'register' && (
               <button
                 type="button"
                 onClick={() => navigate('register')}
-                className="px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 sm:px-4 py-2 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Daftar Kursus
               </button>
@@ -780,7 +837,7 @@ function Workspace() {
         </header>
 
         {/* Feedback Banners */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6">
           {displayError && (
             <div
               role="alert"
@@ -872,6 +929,7 @@ function Workspace() {
               cohorts={cohorts}
               config={config}
               schoolLogo={schoolLogo}
+              paymentChannels={paymentChannels}
               preselectedCourseId={preselectedCourseId}
               preselectedCohortId={preselectedCohortId}
               isSignedIn={Boolean(user)}
@@ -892,6 +950,7 @@ function Workspace() {
               auditLogs={auditLogs}
               config={config}
               schoolLogo={schoolLogo}
+              paymentChannels={paymentChannels}
               onUpdateSchoolLogo={(dataUrl) => {
                 saveSchoolLogo(dataUrl);
                 setSchoolLogo(dataUrl);
@@ -915,6 +974,65 @@ function Workspace() {
               onCancelRegistration={handleCancelRegistration}
               onAdminUpdate={handleAdminUpdateRegistration}
               onAdminDelete={handleAdminDeleteRegistration}
+              onSaveConfig={handleSaveConfig}
+            />
+          )}
+
+          {activeView === 'payments' && (
+            <PaymentMethodsView
+              institutionName={effectiveInstitutionName}
+              channels={paymentChannels}
+              isSuperAdmin={isSuperAdmin}
+              onSaveChannels={(next) => {
+                savePaymentChannels(next);
+                setPaymentChannels(next);
+                showNotice('Daftar metode pembayaran berhasil diperbarui.');
+              }}
+              onResetChannels={() => {
+                const next = resetPaymentChannels(config, effectiveInstitutionName);
+                setPaymentChannels(next);
+                showNotice('Metode pembayaran dikembalikan ke pengaturan awal.');
+              }}
+              onNavigate={navigate}
+            />
+          )}
+
+          {activeView === 'login' && (
+            <LoginView
+              institutionName={effectiveInstitutionName}
+              schoolLogo={schoolLogo}
+              isSignedIn={Boolean(user)}
+              userDisplayName={user?.displayName || ''}
+              userEmail={user?.email || ''}
+              role={role}
+              isSuperAdmin={isSuperAdmin}
+              isOperatorOrAbove={isOperatorOrAbove}
+              isInstructorOrAbove={isInstructorOrAbove}
+              pendingInvite={pendingInvite}
+              accountInactive={accountInactive}
+              signingIn={signingIn}
+              error={authError}
+              onSignIn={handleSwitchAccount}
+              onLogOut={logOut}
+              onNavigate={navigate}
+            />
+          )}
+
+          {activeView === 'settings' && isSuperAdmin && (
+            <SettingsView
+              config={config}
+              schoolLogo={schoolLogo}
+              institutionNameFallback={effectiveInstitutionName}
+              onUpdateSchoolLogo={(dataUrl) => {
+                saveSchoolLogo(dataUrl);
+                setSchoolLogo(dataUrl);
+                showNotice('Logo lembaga kursus berhasil diperbarui.');
+              }}
+              onResetSchoolLogo={() => {
+                resetSchoolLogo();
+                setSchoolLogo(getSavedSchoolLogo());
+                showNotice('Logo lembaga kursus dikembalikan ke default.');
+              }}
               onSaveConfig={handleSaveConfig}
             />
           )}
@@ -964,7 +1082,7 @@ function Workspace() {
 
         <LoginModal
           open={loginModalOpen}
-          institutionName={config?.institutionName || 'LokaKomputer'}
+          institutionName={effectiveInstitutionName}
           schoolLogo={schoolLogo}
           signingIn={signingIn}
           error={authError}
@@ -972,14 +1090,14 @@ function Workspace() {
           onSignIn={handleSwitchAccount}
         />
 
-        <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 py-4 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <footer className="border-t border-slate-200 bg-white px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:pb-4 text-xs text-slate-500 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <span className="inline-flex items-center gap-2">
             <SchoolLogo
               src={schoolLogo}
-              alt={`Logo ${config?.institutionName || 'LokaKomputer'}`}
+              alt={`Logo ${effectiveInstitutionName}`}
               className="w-5 h-5"
             />
-            © 2027 {config?.institutionName || 'LokaKomputer'}. Sistem Manajemen Pendaftaran Kursus Komputer.
+            © 2027 {effectiveInstitutionName}. Sistem Manajemen Pendaftaran Kursus Komputer.
           </span>
           {config && (
             <span>
@@ -988,6 +1106,49 @@ function Workspace() {
           )}
         </footer>
       </div>
+
+      {/* Android / Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="Navigasi utama seluler"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 pb-safe"
+      >
+        <div className="grid grid-cols-5 h-16">
+          {(
+            [
+              { key: 'overview', label: 'Beranda', icon: LayoutDashboard },
+              { key: 'programs', label: 'Program', icon: BookOpen },
+              { key: 'register', label: 'Daftar', icon: UserPlus },
+              {
+                key: 'registrations',
+                label: isOperatorOrAbove ? 'Data' : isInstructorOrAbove ? 'Kelas' : 'Status',
+                icon: ClipboardList,
+              },
+              { key: 'login', label: 'Akun', icon: LogIn },
+            ] as { key: AppView; label: string; icon: typeof LayoutDashboard }[]
+          ).map((item) => {
+            const Icon = item.icon;
+            const isActive = activeView === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => navigate(item.key)}
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                  isActive
+                    ? 'text-blue-700'
+                    : 'text-slate-500 active:text-slate-900'
+                }`}
+              >
+                <Icon
+                  className={`w-5 h-5 shrink-0 ${isActive ? 'stroke-[2.25]' : 'stroke-[1.75]'}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate max-w-full px-1">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

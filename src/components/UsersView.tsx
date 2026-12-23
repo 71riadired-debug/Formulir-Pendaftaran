@@ -176,28 +176,28 @@ export function UsersView({
       )}
 
       {/* KPI Summary */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs text-slate-500 mb-1">Total Pengguna Login</div>
-          <div className="text-2xl font-semibold font-mono tabular-nums text-slate-900">
+          <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-slate-900">
             {loading ? '—' : counts.total}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs text-slate-500 mb-1">Super Admin</div>
-          <div className="text-2xl font-semibold font-mono tabular-nums text-blue-700">
+          <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-blue-700">
             {loading ? '—' : counts.superAdmin}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs text-slate-500 mb-1">Operator Pendaftaran</div>
-          <div className="text-2xl font-semibold font-mono tabular-nums text-emerald-700">
+          <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-emerald-700">
             {loading ? '—' : counts.operator}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
           <div className="text-xs text-slate-500 mb-1">Instruktur</div>
-          <div className="text-2xl font-semibold font-mono tabular-nums text-amber-700">
+          <div className="text-xl sm:text-2xl font-semibold font-mono tabular-nums text-amber-700">
             {loading ? '—' : counts.instruktur}
           </div>
         </div>
@@ -348,26 +348,18 @@ export function UsersView({
             Belum ada pengguna yang tercatat login.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-6">Pengguna</th>
-                  <th className="py-3 px-4">Peran Akses</th>
-                  <th className="py-3 px-4">Catatan</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-6 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {mergedUsers.map((u) => {
-                  const selectedRole = draftRoles[u.uid] ?? u.effectiveRole;
-                  const noteVal = draftNotes[u.uid] ?? u.notes;
-                  return (
-                    <tr key={u.uid} className="hover:bg-slate-50/70">
-                      <td className="py-3.5 px-6">
-                        <div className="font-medium text-slate-900 flex items-center gap-2">
-                          {u.displayName}
+          <>
+            {/* Mobile / Android User Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {mergedUsers.map((u) => {
+                const selectedRole = draftRoles[u.uid] ?? u.effectiveRole;
+                const noteVal = draftNotes[u.uid] ?? u.notes;
+                return (
+                  <div key={u.uid} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-sm text-slate-900 flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">{u.displayName}</span>
                           {u.isBootstrap && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-blue-700 font-medium">
                               <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -375,12 +367,24 @@ export function UsersView({
                             </span>
                           )}
                         </div>
-                        <div className="text-xs text-slate-500">{u.email}</div>
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {u.isBootstrap ? (
-                          <span className="text-xs font-medium text-blue-700">Super Admin</span>
-                        ) : (
+                        <div className="text-xs text-slate-500 break-all">{u.email}</div>
+                      </div>
+                      <span
+                        className={`text-xs font-medium shrink-0 ${
+                          u.isActive ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {u.isActive ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+
+                    {u.isBootstrap ? (
+                      <div className="text-xs text-slate-500">
+                        Peran: <strong className="text-blue-700">Super Admin</strong> · Akun pemilik sistem (Terkunci)
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="grid grid-cols-1 gap-2">
                           <select
                             value={selectedRole}
                             onChange={(e) =>
@@ -389,7 +393,7 @@ export function UsersView({
                                 [u.uid]: e.target.value as UserRole,
                               })
                             }
-                            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
                           >
                             {ASSIGNABLE_ROLES.map((r) => (
                               <option key={r} value={r}>
@@ -397,12 +401,6 @@ export function UsersView({
                               </option>
                             ))}
                           </select>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        {u.isBootstrap ? (
-                          <span className="text-xs text-slate-400">Akun pemilik sistem</span>
-                        ) : (
                           <input
                             value={noteVal}
                             maxLength={200}
@@ -410,67 +408,179 @@ export function UsersView({
                               setDraftNotes({ ...draftNotes, [u.uid]: e.target.value })
                             }
                             placeholder="Divisi / mata kursus"
-                            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-44"
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
                           />
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-xs">
-                        {u.isActive ? (
-                          <span className="text-emerald-700 font-medium">Aktif</span>
-                        ) : (
-                          <span className="text-rose-700 font-medium">Nonaktif</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                        {u.isBootstrap ? (
-                          <span className="text-xs text-slate-400">Terkunci</span>
-                        ) : (
-                          <div className="inline-flex items-center gap-2">
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={savingUid === u.uid}
+                            onClick={() => void handleApplyRole(u)}
+                            className="flex-1 py-2 px-3 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg cursor-pointer"
+                          >
+                            {savingUid === u.uid ? 'Menyimpan…' : 'Simpan'}
+                          </button>
+                          {u.hasExplicitDoc && (
                             <button
                               type="button"
                               disabled={savingUid === u.uid}
-                              onClick={() => void handleApplyRole(u)}
-                              className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md cursor-pointer"
+                              onClick={() => void handleApplyRole(u, !u.isActive)}
+                              className="py-2 px-3 text-xs font-medium text-slate-700 border border-slate-300 rounded-lg cursor-pointer"
                             >
-                              {savingUid === u.uid ? 'Menyimpan…' : 'Simpan'}
+                              {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
                             </button>
-                            {u.hasExplicitDoc && (
+                          )}
+                          {u.hasExplicitDoc && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Cabut peran khusus ${u.email} dan kembalikan ke Peserta?`
+                                  )
+                                ) {
+                                  void onRemoveRole(u.uid, u.email);
+                                }
+                              }}
+                              aria-label={`Cabut peran ${u.email}`}
+                              className="p-2 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tablet / Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 text-xs font-medium text-slate-500">
+                    <th className="py-3 px-6">Pengguna</th>
+                    <th className="py-3 px-4">Peran Akses</th>
+                    <th className="py-3 px-4">Catatan</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-6 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {mergedUsers.map((u) => {
+                    const selectedRole = draftRoles[u.uid] ?? u.effectiveRole;
+                    const noteVal = draftNotes[u.uid] ?? u.notes;
+                    return (
+                      <tr key={u.uid} className="hover:bg-slate-50/70">
+                        <td className="py-3.5 px-6">
+                          <div className="font-medium text-slate-900 flex items-center gap-2">
+                            {u.displayName}
+                            {u.isBootstrap && (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-blue-700 font-medium">
+                                <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                Utama
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-500">{u.email}</div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {u.isBootstrap ? (
+                            <span className="text-xs font-medium text-blue-700">Super Admin</span>
+                          ) : (
+                            <select
+                              value={selectedRole}
+                              onChange={(e) =>
+                                setDraftRoles({
+                                  ...draftRoles,
+                                  [u.uid]: e.target.value as UserRole,
+                                })
+                              }
+                              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            >
+                              {ASSIGNABLE_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {USER_ROLE_LABELS[r].label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {u.isBootstrap ? (
+                            <span className="text-xs text-slate-400">Akun pemilik sistem</span>
+                          ) : (
+                            <input
+                              value={noteVal}
+                              maxLength={200}
+                              onChange={(e) =>
+                                setDraftNotes({ ...draftNotes, [u.uid]: e.target.value })
+                              }
+                              placeholder="Divisi / mata kursus"
+                              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg w-44"
+                            />
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 text-xs">
+                          {u.isActive ? (
+                            <span className="text-emerald-700 font-medium">Aktif</span>
+                          ) : (
+                            <span className="text-rose-700 font-medium">Nonaktif</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-6 text-right whitespace-nowrap">
+                          {u.isBootstrap ? (
+                            <span className="text-xs text-slate-400">Terkunci</span>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
                               <button
                                 type="button"
                                 disabled={savingUid === u.uid}
-                                onClick={() => void handleApplyRole(u, !u.isActive)}
-                                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer"
+                                onClick={() => void handleApplyRole(u)}
+                                className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md cursor-pointer"
                               >
-                                {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                                {savingUid === u.uid ? 'Menyimpan…' : 'Simpan'}
                               </button>
-                            )}
-                            {u.hasExplicitDoc && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      `Cabut peran khusus ${u.email} dan kembalikan ke Peserta?`
-                                    )
-                                  ) {
-                                    void onRemoveRole(u.uid, u.email);
-                                  }
-                                }}
-                                aria-label={`Cabut peran ${u.email}`}
-                                className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                              {u.hasExplicitDoc && (
+                                <button
+                                  type="button"
+                                  disabled={savingUid === u.uid}
+                                  onClick={() => void handleApplyRole(u, !u.isActive)}
+                                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-100 rounded-md cursor-pointer"
+                                >
+                                  {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                                </button>
+                              )}
+                              {u.hasExplicitDoc && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        `Cabut peran khusus ${u.email} dan kembalikan ke Peserta?`
+                                      )
+                                    ) {
+                                      void onRemoveRole(u.uid, u.email);
+                                    }
+                                  }}
+                                  aria-label={`Cabut peran ${u.email}`}
+                                  className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

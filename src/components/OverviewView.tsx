@@ -68,6 +68,8 @@ export function OverviewView({
           />
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-blue-700">
+              {config?.institutionName || 'LokaKomputer'}
+              <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
               {config?.academicYear || 'Periode Pendaftaran 2027'}
               <span className="mx-2 text-slate-300" aria-hidden="true">·</span>
               {config?.registrationOpen === false ? 'Pendaftaran Ditutup Sementara' : 'Pendaftaran Online Dibuka'}

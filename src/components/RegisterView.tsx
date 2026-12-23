@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, LogIn } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Copy, LogIn } from 'lucide-react';
 import { SchoolLogo } from './SchoolLogo';
+import type { PaymentChannel } from '../lib/paymentMethods';
 import {
   BLUEPRINT_LIMITS,
   EDUCATION_LEVELS,
@@ -21,6 +22,7 @@ interface RegisterViewProps {
   cohorts: Cohort[];
   config: RegistrationConfig | null;
   schoolLogo?: string;
+  paymentChannels?: PaymentChannel[];
   preselectedCourseId: string;
   preselectedCohortId: string;
   isSignedIn: boolean;
@@ -39,6 +41,7 @@ export function RegisterView({
   cohorts,
   config,
   schoolLogo,
+  paymentChannels = [],
   preselectedCourseId,
   preselectedCohortId,
   isSignedIn,
@@ -49,6 +52,7 @@ export function RegisterView({
   onSubmitRegistration,
   onNavigate,
 }: RegisterViewProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const activeCourses = useMemo(() => courses.filter((c) => c.isActive), [courses]);
 
   const [courseId, setCourseId] = useState<string>(preselectedCourseId);
@@ -205,18 +209,84 @@ export function RegisterView({
           </div>
         </div>
 
-        {config && (
-          <div className="bg-slate-50 rounded-lg p-4 space-y-1 text-xs text-slate-700">
-            <div className="font-semibold text-slate-900">Tujuan Pembayaran Resmi</div>
-            <div>
-              {config.bankName} — <span className="font-mono font-medium">{config.bankAccountNumber}</span>
+        {(() => {
+          const activeChannels = paymentChannels.filter((c) => c.isActive);
+          if (activeChannels.length > 0) {
+            return (
+              <div className="bg-slate-50 border border-slate-200/80 rounded-lg p-4 space-y-3 text-xs text-slate-700">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-slate-900">
+                    Pilih Metode Pembayaran Resmi
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('payments')}
+                    className="text-[11px] font-medium text-blue-700 hover:underline cursor-pointer"
+                  >
+                    Lihat Panduan &amp; QRIS
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {activeChannels.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="bg-white border border-slate-200 rounded-lg px-3 py-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900 truncate">
+                          {ch.name}{' '}
+                          <span className="text-[11px] font-normal text-slate-500">
+                            ({ch.category})
+                          </span>
+                        </div>
+                        <div className="font-mono text-xs text-slate-700 break-all">
+                          {ch.accountNumber} · a.n. {ch.accountHolder}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(ch.accountNumber);
+                            setCopiedId(ch.id);
+                            window.setTimeout(() => setCopiedId(null), 1800);
+                          } catch {
+                            // abaikan
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-700 border border-slate-300 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {copiedId === ch.id ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            Tersalin
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            Salin
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+          return config ? (
+            <div className="bg-slate-50 rounded-lg p-4 space-y-1 text-xs text-slate-700">
+              <div className="font-semibold text-slate-900">Tujuan Pembayaran Resmi</div>
+              <div>
+                {config.bankName} — <span className="font-mono font-medium">{config.bankAccountNumber}</span>
+              </div>
+              <div>Atas Nama: {config.bankAccountHolder}</div>
+              <div className="text-slate-500 pt-1">
+                Setelah transfer, kirimkan nomor referensi pada halaman Data Pendaftar.
+              </div>
             </div>
-            <div>Atas Nama: {config.bankAccountHolder}</div>
-            <div className="text-slate-500 pt-1">
-              Setelah transfer, kirimkan nomor referensi pada halaman Data Pendaftar.
-            </div>
-          </div>
-        )}
+          ) : null;
+        })()}
 
         <div className="flex flex-wrap items-center justify-end gap-3">
           <button
