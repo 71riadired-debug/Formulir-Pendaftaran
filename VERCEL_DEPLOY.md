@@ -28,3 +28,11 @@
 1. Buka URL Vercel Anda (`https://nama-proyek.vercel.app`).
 2. Masuk ke menu **Sheet & Apps Script** → klik **Uji Koneksi** (atau pilih **Gunakan Proxy Vercel `/api/sheets`**).
 3. Jika berhasil, aplikasi akan membaca dan menyimpan seluruh data program kursus, jadwal gelombang, pendaftar, dan log aktivitas langsung ke Google Sheet Anda.
+
+## 4. Izinkan Domain Vercel di Firebase Authentication (Wajib untuk Login Google)
+Jika muncul error `Firebase: Error (auth/unauthorized-domain)` saat login Google dari URL Vercel atau domain kustom:
+1. Buka [Firebase Console](https://console.firebase.google.com/) → pilih project **`winged-figure-wtpdm`**.
+2. Masuk ke **Authentication → Settings → Authorized domains**.
+3. Klik **Add domain** lalu masukkan hostname Vercel Anda (tanpa `https://`, contoh: `nama-proyek.vercel.app`) dan domain kustom jika ada.
+4. Simpan perubahan, lalu muat ulang halaman dan coba login Google kembali.
+

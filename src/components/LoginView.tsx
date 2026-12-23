@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Copy,
   LogOut,
   Minus,
   RefreshCw,
@@ -31,6 +32,7 @@ interface LoginViewProps {
   accountInactive: boolean;
   signingIn: boolean;
   error?: string | null;
+  errorCode?: string | null;
   onSignIn: () => Promise<void>;
   onLogOut: () => Promise<void>;
   onNavigate: (view: AppView) => void;
@@ -160,6 +162,7 @@ export function LoginView({
   accountInactive,
   signingIn,
   error,
+  errorCode,
   onSignIn,
   onLogOut,
   onNavigate,
@@ -167,6 +170,18 @@ export function LoginView({
   const [selectedRoleTab, setSelectedRoleTab] = useState<UserRole>(
     isSignedIn ? role : 'super_admin'
   );
+  const [domainCopied, setDomainCopied] = useState(false);
+
+  useEffect(() => {
+    if (isSignedIn) {
+      setSelectedRoleTab(role);
+    }
+  }, [isSignedIn, role]);
+
+  const currentHost =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : '';
 
   const primaryAction: { label: string; view: AppView } = isSuperAdmin
     ? { label: 'Buka Kelola Pengguna', view: 'users' }
@@ -197,8 +212,40 @@ export function LoginView({
       </section>
 
       {error && (
-        <div className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-          {error}
+        <div className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3.5 space-y-2.5">
+          <div>{error}</div>
+          {errorCode === 'auth/unauthorized-domain' && currentHost && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-200/80">
+              <code className="px-2 py-1 text-xs font-mono bg-white border border-rose-200 rounded text-slate-900 break-all">
+                {currentHost}
+              </code>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(currentHost);
+                    setDomainCopied(true);
+                    window.setTimeout(() => setDomainCopied(false), 2000);
+                  } catch {
+                    // abaikan
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-800 bg-white border border-rose-300 hover:bg-rose-100 rounded-md cursor-pointer"
+              >
+                {domainCopied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    Domain Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Salin Domain
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

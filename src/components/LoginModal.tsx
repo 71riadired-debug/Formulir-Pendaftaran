@@ -1,4 +1,5 @@
-import { ShieldCheck, Users, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, ShieldCheck, Users, X } from 'lucide-react';
 import { SchoolLogo } from './SchoolLogo';
 import { USER_ROLE_LABELS, type UserRole } from '../types';
 
@@ -8,6 +9,7 @@ interface LoginModalProps {
   schoolLogo?: string;
   signingIn: boolean;
   error?: string | null;
+  errorCode?: string | null;
   onClose: () => void;
   onSignIn: () => Promise<void>;
 }
@@ -20,10 +22,17 @@ export function LoginModal({
   schoolLogo,
   signingIn,
   error,
+  errorCode,
   onClose,
   onSignIn,
 }: LoginModalProps) {
+  const [domainCopied, setDomainCopied] = useState(false);
   if (!open) return null;
+
+  const currentHost =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname
+      : '';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -56,8 +65,40 @@ export function LoginModal({
 
         <div className="p-6 space-y-5">
           {error && (
-            <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
-              {error}
+            <div className="text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-3 space-y-2">
+              <div>{error}</div>
+              {errorCode === 'auth/unauthorized-domain' && currentHost && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-rose-200/80">
+                  <code className="px-2 py-0.5 text-[11px] font-mono bg-white border border-rose-200 rounded text-slate-900 break-all">
+                    {currentHost}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(currentHost);
+                        setDomainCopied(true);
+                        window.setTimeout(() => setDomainCopied(false), 2000);
+                      } catch {
+                        // abaikan
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-rose-800 bg-white border border-rose-300 hover:bg-rose-100 rounded cursor-pointer"
+                  >
+                    {domainCopied ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        Tersalin
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        Salin Domain
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 

@@ -14,14 +14,13 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
   auth,
   db,
   googleProvider,
-  handleFirestoreError,
-  OperationType,
   parseFriendlyError,
 } from '../lib/firebase';
 import { ADMIN_EMAIL, type StaffInvite, type UserRole } from '../types';
@@ -37,8 +36,9 @@ interface AuthContextValue {
   pendingInvite: StaffInvite | null;
   accountInactive: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   signingIn: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<boolean>;
   logOut: () => Promise<void>;
   clearAuthError: () => void;
   refreshRole: () => Promise<void>;
@@ -56,8 +56,8 @@ async function resolveUserRole(nextUser: User): Promise<{
     return { role: 'peserta', inactive: false, invite: null };
   }
 
-  // Bootstrap Super Admin email
-  if (nextUser.email === ADMIN_EMAIL) {
+  // Bootstrap Super Admin email (case-insensitive)
+  if ((nextUser.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
     return { role: 'super_admin', inactive: false, invite: null };
   }
 
@@ -121,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accountInactive, setAccountInactive] = useState(false);
   const [pendingInvite, setPendingInvite] = useState<StaffInvite | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
 
   const syncRole = async (targetUser: User | null) => {
@@ -172,21 +173,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               lastLoginAt: serverTimestamp(),
             });
           } else {
-            await setDoc(
-              profileRef,
-              {
-                uid: nextUser.uid,
-                displayName,
-                email,
-                photoURL,
-                createdAt: existingSnap.data().createdAt,
-                lastLoginAt: serverTimestamp(),
-              },
-              { merge: true }
-            );
+            await updateDoc(profileRef, {
+              displayName,
+              email,
+              photoURL,
+              lastLoginAt: serverTimestamp(),
+            });
           }
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${nextUser.uid}`);
+          console.error('Gagal sinkronisasi profil pengguna:', err);
+          setAuthError(parseFriendlyError(err));
         }
       }
     });
@@ -194,13 +190,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (): Promise<boolean> => {
     setAuthError(null);
+    setAuthErrorCode(null);
     setSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      await syncRole(cred.user);
+      return true;
     } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err && typeof err.code === 'string'
+          ? err.code
+          : null;
+      setAuthErrorCode(code);
       setAuthError(parseFriendlyError(err));
+      return false;
     } finally {
       setSigningIn(false);
     }
@@ -208,6 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logOut = async () => {
     setAuthError(null);
+    setAuthErrorCode(null);
     await signOut(auth);
   };
 
@@ -233,10 +239,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         pendingInvite,
         accountInactive,
         authError,
+        authErrorCode,
         signingIn,
         signInWithGoogle,
         logOut,
-        clearAuthError: () => setAuthError(null),
+        clearAuthError: () => {
+          setAuthError(null);
+          setAuthErrorCode(null);
+        },
         refreshRole,
       }}
     >

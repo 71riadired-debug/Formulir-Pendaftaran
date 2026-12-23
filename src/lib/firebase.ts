@@ -69,6 +69,16 @@ export function parseFriendlyError(err: unknown): string {
   if (raw.includes('Missing or insufficient permissions') || raw.includes('PERMISSION_DENIED')) {
     return 'Akses ditolak. Pastikan Anda masuk dengan akun terverifikasi yang memiliki izin sesuai.';
   }
+  if (raw.includes('auth/unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'domain-aplikasi-anda';
+    return `Domain "${host}" belum diizinkan untuk login Google. Tambahkan "${host}" di Firebase Console (project ${firebaseConfig.projectId}) → Authentication → Settings → Authorized domains.`;
+  }
+  if (raw.includes('popup-blocked')) {
+    return 'Popup login diblokir oleh browser. Izinkan popup untuk situs ini lalu coba lagi.';
+  }
   if (raw.includes('popup-closed-by-user')) {
     return 'Jendela login ditutup sebelum proses selesai.';
   }

@@ -136,6 +136,7 @@ function Workspace() {
     pendingInvite,
     accountInactive,
     authError,
+    authErrorCode,
     signingIn,
     signInWithGoogle,
     logOut,
@@ -315,12 +316,6 @@ function Workspace() {
   useEffect(() => {
     setPaymentChannels(loadPaymentChannels(config, effectiveInstitutionName));
   }, [config, effectiveInstitutionName]);
-
-  useEffect(() => {
-    if (user && loginModalOpen) {
-      setLoginModalOpen(false);
-    }
-  }, [user, loginModalOpen]);
 
   const navigate = (view: AppView) => {
     setActiveView(view);
@@ -572,8 +567,10 @@ function Workspace() {
   const handleSwitchAccount = async () => {
     clearAuthError();
     setGlobalError(null);
-    await signInWithGoogle();
-    setLoginModalOpen(false);
+    const ok = await signInWithGoogle();
+    if (ok) {
+      setLoginModalOpen(false);
+    }
   };
 
   const registrationsNavLabel = isOperatorOrAbove
@@ -1012,6 +1009,7 @@ function Workspace() {
               accountInactive={accountInactive}
               signingIn={signingIn}
               error={authError}
+              errorCode={authErrorCode}
               onSignIn={handleSwitchAccount}
               onLogOut={logOut}
               onNavigate={navigate}
@@ -1086,6 +1084,7 @@ function Workspace() {
           schoolLogo={schoolLogo}
           signingIn={signingIn}
           error={authError}
+          errorCode={authErrorCode}
           onClose={() => setLoginModalOpen(false)}
           onSignIn={handleSwitchAccount}
         />
