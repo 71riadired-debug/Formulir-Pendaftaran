@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { Monitor, Pencil, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ImagePlus, Monitor, Pencil, Plus, RotateCcw, Trash2, Upload, X } from 'lucide-react';
+import { isSafeLogoUrl } from './SchoolLogo';
 import { CohortStatusText } from './StatusBadge';
+import {
+  compressImageFileToDataUrl,
+  COURSE_THUMBNAIL_PRESETS,
+  getCourseLocalThumbnail,
+  removeCourseLocalThumbnail,
+  resolveCourseThumbnail,
+  saveCourseLocalThumbnail,
+} from '../lib/courseThumbnails';
 import {
   COHORT_MODES,
   COURSE_CATEGORIES,
@@ -35,30 +44,53 @@ interface ProgramsViewProps {
   seeding: boolean;
 }
 
-function CourseThumbnail({ course }: { course: Course }) {
+function CourseThumbnail({
+  course,
+  version,
+  isAdmin,
+  onQuickEditThumbnail,
+}: {
+  course: Course;
+  version: number;
+  isAdmin: boolean;
+  onQuickEditThumbnail: () => void;
+}) {
   const [imgFailed, setImgFailed] = useState(false);
-  const src = course.imageUrl || COURSE_IMAGE_MAP[course.category] || '';
+  const src = useMemo(() => resolveCourseThumbnail(course), [course, version]);
 
-  if (!src || imgFailed) {
-    return (
-      <div className="aspect-[4/3] w-full bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center p-4 text-center">
-        <Monitor className="w-8 h-8 text-slate-400 mb-2" aria-hidden="true" />
-        <span className="text-xs font-medium text-slate-600 line-clamp-2">
-          {course.title}
-        </span>
-      </div>
-    );
-  }
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
 
   return (
-    <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-      <img
-        src={src}
-        alt={course.title}
-        referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
-        className="w-full h-full object-cover"
-      />
+    <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden group">
+      {!src || imgFailed ? (
+        <div className="w-full h-full bg-gradient-to-br from-slate-100 to-slate-200 flex flex-col items-center justify-center p-4 text-center">
+          <Monitor className="w-8 h-8 text-slate-400 mb-2" aria-hidden="true" />
+          <span className="text-xs font-medium text-slate-600 line-clamp-2">
+            {course.title}
+          </span>
+        </div>
+      ) : (
+        <img
+          src={src}
+          alt={course.title}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      )}
+      {isAdmin && (
+        <button
+          type="button"
+          onClick={onQuickEditThumbnail}
+          aria-label={`Ubah thumbnail ${course.title}`}
+          className="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-slate-800 bg-white/95 hover:bg-white border border-slate-200/90 rounded-lg shadow-sm cursor-pointer transition-opacity sm:opacity-90 sm:group-hover:opacity-100"
+        >
+          <ImagePlus className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+          Thumbnail
+        </button>
+      )}
     </div>
   );
 }
@@ -85,6 +117,10 @@ export function ProgramsView({
   const [editingCohort, setEditingCohort] = useState<Cohort | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [thumbVersion, setThumbVersion] = useState(0);
+  const [localThumbDraft, setLocalThumbDraft] = useState<string | null>(null);
+  const [thumbError, setThumbError] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
 
   const [courseForm, setCourseForm] = useState<CourseInput>({
     code: '',
@@ -126,6 +162,9 @@ export function ProgramsView({
   const openNewCourse = () => {
     setEditingCourse(null);
     setFormError(null);
+    setThumbError(null);
+    setLocalThumbDraft(null);
+    setPreviewFailed(false);
     setCourseForm({
       code: '',
       title: '',
@@ -145,6 +184,9 @@ export function ProgramsView({
   const openEditCourse = (c: Course) => {
     setEditingCourse(c);
     setFormError(null);
+    setThumbError(null);
+    setLocalThumbDraft(getCourseLocalThumbnail(c.code));
+    setPreviewFailed(false);
     setCourseForm({
       code: c.code,
       title: c.title,
@@ -222,18 +264,42 @@ export function ProgramsView({
       setFormError('Ringkasan silabus minimal 5 karakter.');
       return;
     }
+    const rawImg = (courseForm.imageUrl || '').trim();
+    if (rawImg) {
+      if (rawImg.length > 400) {
+        setFormError(
+          'URL thumbnail maksimal 400 karakter. Untuk gambar dari perangkat, gunakan tombol Unggah Gambar.'
+        );
+        return;
+      }
+      if (!isSafeLogoUrl(rawImg)) {
+        setFormError('URL thumbnail harus diawali https:// atau http:// yang valid.');
+        return;
+      }
+    }
+
     setSaving(true);
     try {
-      const payload = {
+      const payload: CourseInput = {
         ...courseForm,
         code,
-        imageUrl: courseForm.imageUrl || COURSE_IMAGE_MAP[courseForm.category] || '',
+        title: courseForm.title.trim(),
+        imageUrl: rawImg || COURSE_IMAGE_MAP[courseForm.category] || '',
       };
       if (editingCourse) {
         await onUpdateCourse(editingCourse.id, payload);
+        if (editingCourse.code.toUpperCase() !== code) {
+          removeCourseLocalThumbnail(editingCourse.code);
+        }
       } else {
         await onCreateCourse(payload);
       }
+      if (localThumbDraft) {
+        saveCourseLocalThumbnail(code, localThumbDraft);
+      } else {
+        removeCourseLocalThumbnail(code);
+      }
+      setThumbVersion((v) => v + 1);
       setCourseModalOpen(false);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Gagal menyimpan program kursus.');
@@ -380,7 +446,12 @@ export function ProgramsView({
                 key={course.id}
                 className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
               >
-                <CourseThumbnail course={course} />
+                <CourseThumbnail
+                  course={course}
+                  version={thumbVersion}
+                  isAdmin={isAdmin}
+                  onQuickEditThumbnail={() => openEditCourse(course)}
+                />
                 <div className="p-6 flex flex-col flex-1 gap-4">
                   <div className="space-y-1.5">
                     <div className="text-xs text-slate-500 flex flex-wrap items-center gap-1.5">
@@ -631,11 +702,14 @@ export function ProgramsView({
                     value={courseForm.category}
                     onChange={(e) => {
                       const cat = e.target.value as CourseCategory;
-                      setCourseForm({
-                        ...courseForm,
+                      setCourseForm((prev) => ({
+                        ...prev,
                         category: cat,
-                        imageUrl: COURSE_IMAGE_MAP[cat] || '',
-                      });
+                        imageUrl:
+                          !prev.imageUrl || Object.values(COURSE_IMAGE_MAP).includes(prev.imageUrl)
+                            ? COURSE_IMAGE_MAP[cat] || ''
+                            : prev.imageUrl,
+                      }));
                     }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
@@ -743,6 +817,187 @@ export function ProgramsView({
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 />
+              </div>
+
+              {/* Thumbnail Editor */}
+              <div className="space-y-3 p-4 bg-slate-50 border border-slate-200/80 rounded-xl">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">
+                      Thumbnail Mata Pelajaran
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Pilih gambar preset, tempel URL, atau unggah gambar dari perangkat.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLocalThumbDraft(null);
+                      setThumbError(null);
+                      setPreviewFailed(false);
+                      setCourseForm((prev) => ({
+                        ...prev,
+                        imageUrl: COURSE_IMAGE_MAP[prev.category] || '',
+                      }));
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200/70 rounded-md cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Reset
+                  </button>
+                </div>
+
+                {thumbError && (
+                  <div className="text-[11px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+                    {thumbError}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-3.5 items-start">
+                  {/* Live preview */}
+                  <div className="w-full sm:w-40 aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0 flex items-center justify-center">
+                    {(() => {
+                      const activePreview =
+                        localThumbDraft || (courseForm.imageUrl || '').trim();
+                      if (!activePreview || previewFailed) {
+                        return (
+                          <div className="text-center p-2">
+                            <Monitor className="w-6 h-6 text-slate-300 mx-auto mb-1" />
+                            <span className="text-[10px] text-slate-400">
+                              Pratinjau Thumbnail
+                            </span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <img
+                          src={activePreview}
+                          alt="Pratinjau thumbnail"
+                          referrerPolicy="no-referrer"
+                          onError={() => setPreviewFailed(true)}
+                          className="w-full h-full object-cover"
+                        />
+                      );
+                    })()}
+                  </div>
+
+                  {/* Upload & URL controls */}
+                  <div className="flex-1 w-full space-y-2.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap">
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        Unggah Gambar
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            if (file.size > 2 * 1024 * 1024) {
+                              setThumbError('Ukuran file gambar maksimal 2 MB.');
+                              return;
+                            }
+                            try {
+                              const compressed = await compressImageFileToDataUrl(file);
+                              setThumbError(null);
+                              setPreviewFailed(false);
+                              setLocalThumbDraft(compressed);
+                            } catch (err) {
+                              setThumbError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Gagal memproses gambar.'
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                      {localThumbDraft && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLocalThumbDraft(null);
+                            setPreviewFailed(false);
+                          }}
+                          className="text-xs font-medium text-rose-700 hover:underline cursor-pointer"
+                        >
+                          Hapus Unggahan
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <input
+                        type="url"
+                        maxLength={400}
+                        value={
+                          localThumbDraft
+                            ? ''
+                            : (courseForm.imageUrl || '').startsWith('/src/assets/')
+                              ? ''
+                              : courseForm.imageUrl || ''
+                        }
+                        onChange={(e) => {
+                          setLocalThumbDraft(null);
+                          setThumbError(null);
+                          setPreviewFailed(false);
+                          setCourseForm({ ...courseForm, imageUrl: e.target.value });
+                        }}
+                        placeholder="Atau tempel URL gambar (https://...)"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                      />
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {localThumbDraft
+                          ? 'Gambar unggahan siap disimpan di perangkat ini.'
+                          : 'URL gambar & preset otomatis tersinkronisasi ke seluruh perangkat.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Preset gallery */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-200/70">
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Pilih Cepat dari Galeri Preset
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {COURSE_THUMBNAIL_PRESETS.map((preset) => {
+                      const isSelected =
+                        !localThumbDraft && courseForm.imageUrl === preset.url;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            setLocalThumbDraft(null);
+                            setThumbError(null);
+                            setPreviewFailed(false);
+                            setCourseForm({ ...courseForm, imageUrl: preset.url });
+                          }}
+                          className={`group/preset rounded-lg overflow-hidden border text-left transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-blue-700 ring-2 ring-blue-600/20 bg-white'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="aspect-[16/10] w-full overflow-hidden bg-slate-100">
+                            <img
+                              src={preset.url}
+                              alt={preset.label}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="px-2 py-1 text-[10px] font-medium text-slate-700 truncate">
+                            {preset.label}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
