@@ -53,6 +53,7 @@ const ROLE_MENUS: Record<UserRole, string[]> = {
     'Verifikasi Pembayaran & Status Pendaftar',
     'Riwayat Aktivitas (Audit Log)',
     'Ekspor Laporan CSV / Excel',
+    'Sheet & Apps Script',
   ],
   instruktur: [
     'Program & Jadwal Kelas',

@@ -292,8 +292,10 @@ function Workspace() {
   useEffect(() => {
     if ((activeView === 'users' || activeView === 'settings') && !isSuperAdmin) {
       setActiveView('overview');
+    } else if (activeView === 'sheets' && !isOperatorOrAbove) {
+      setActiveView('overview');
     }
-  }, [activeView, isSuperAdmin]);
+  }, [activeView, isSuperAdmin, isOperatorOrAbove]);
 
   const effectiveInstitutionName =
     config?.institutionName || institutionNameCache || 'LokaKomputer';
@@ -597,7 +599,7 @@ function Workspace() {
           { key: 'settings' as AppView, label: 'Pengaturan Lembaga', icon: Settings },
         ]
       : []),
-    ...(isSuperAdmin || !user
+    ...(isOperatorOrAbove
       ? [{ key: 'sheets' as AppView, label: 'Sheet & Apps Script', icon: Table2 }]
       : []),
   ];
@@ -1066,7 +1068,7 @@ function Workspace() {
             )
           )}
 
-          {activeView === 'sheets' && (
+          {activeView === 'sheets' && isOperatorOrAbove && (
             <SheetsIntegrationView
               dbBackend={dbBackend}
               sheetsUrl={sheetsUrl}
