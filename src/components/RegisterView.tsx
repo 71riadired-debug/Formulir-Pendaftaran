@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, CheckCircle2, Copy, LogIn } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Copy, LogIn, Printer } from 'lucide-react';
 import { SchoolLogo } from './SchoolLogo';
+import { PaymentReceiptModal, type PrintableReceiptData } from './PaymentReceiptModal';
 import type { PaymentChannel } from '../lib/paymentMethods';
 import {
   BLUEPRINT_LIMITS,
@@ -66,12 +67,8 @@ export function RegisterView({
   const [motivation, setMotivation] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<{
-    registrationCode: string;
-    courseTitle: string;
-    cohortName: string;
-    feeIdr: number;
-  } | null>(null);
+  const [receipt, setReceipt] = useState<PrintableReceiptData | null>(null);
+  const [receiptPrintOpen, setReceiptPrintOpen] = useState(false);
 
   useEffect(() => {
     if (preselectedCourseId) setCourseId(preselectedCourseId);
@@ -142,9 +139,17 @@ export function RegisterView({
       });
       setReceipt({
         registrationCode: result.registrationCode,
+        fullName: fullName.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        educationLevel,
+        city: city.trim(),
         courseTitle: selectedCourse.title,
         cohortName: selectedCohort.batchName,
         feeIdr: selectedCourse.feeIdr,
+        status: 'menunggu_pembayaran',
+        paymentStatus: 'belum_bayar',
+        createdAtText: formatDateId(new Date().toISOString()),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengirim pendaftaran.');
@@ -291,20 +296,38 @@ export function RegisterView({
         <div className="flex flex-wrap items-center justify-end gap-3">
           <button
             type="button"
-            onClick={() => setReceipt(null)}
-            className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"
+            onClick={() => {
+              setReceiptPrintOpen(false);
+              setReceipt(null);
+            }}
+            className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             Daftar Program Lain
           </button>
           <button
             type="button"
+            onClick={() => setReceiptPrintOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-4 h-4" />
+            Cetak Bukti
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('registrations')}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
           >
             Kirim Bukti Pembayaran
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
+
+        <PaymentReceiptModal
+          data={receiptPrintOpen ? receipt : null}
+          config={config}
+          schoolLogo={schoolLogo}
+          onClose={() => setReceiptPrintOpen(false)}
+        />
       </div>
     );
   }

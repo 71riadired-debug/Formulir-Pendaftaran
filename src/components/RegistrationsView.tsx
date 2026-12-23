@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Download, LogIn, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
+import { Check, Copy, Download, LogIn, Printer, RotateCcw, Search, Trash2, Upload, X } from 'lucide-react';
 import { SchoolLogo } from './SchoolLogo';
 import { PaymentStatusText, RegistrationStatusText } from './StatusBadge';
+import { PaymentReceiptModal, type PrintableReceiptData } from './PaymentReceiptModal';
 import { exportRegistrationsToExcel } from '../lib/excelTemplate';
 import type { PaymentChannel } from '../lib/paymentMethods';
 import {
   escapeCsvCell,
+  formatDateId,
   formatRupiah,
   PAYMENT_METHODS,
 } from '../lib/validation';
@@ -103,6 +105,7 @@ export function RegistrationsView({
   const [courseFilter, setCourseFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedReg, setSelectedReg] = useState<Registration | null>(null);
+  const [receiptData, setReceiptData] = useState<PrintableReceiptData | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -140,6 +143,36 @@ export function RegistrationsView({
     setAdminPayStatus(reg.paymentStatus);
     setAdminCohortId(reg.cohortId);
     setAdminNotes(reg.adminNotes || '');
+  };
+
+  const openReceipt = (reg: Registration) => {
+    const rawCreatedAt = reg.createdAt as unknown;
+    let createdAtText: string | undefined;
+    if (rawCreatedAt && typeof (rawCreatedAt as { toDate?: () => Date }).toDate === 'function') {
+      createdAtText = formatDateId(
+        (rawCreatedAt as { toDate: () => Date }).toDate().toISOString()
+      );
+    } else if (typeof rawCreatedAt === 'string' && rawCreatedAt) {
+      createdAtText = formatDateId(rawCreatedAt);
+    }
+    setReceiptData({
+      registrationCode: reg.registrationCode,
+      fullName: reg.fullName,
+      email: reg.email,
+      phone: reg.phone,
+      educationLevel: reg.educationLevel,
+      city: reg.city,
+      courseTitle: reg.courseTitle,
+      cohortName: reg.cohortName,
+      feeIdr: reg.feeIdr,
+      status: reg.status,
+      paymentStatus: reg.paymentStatus,
+      paymentMethod: reg.paymentMethod,
+      paymentRef: reg.paymentRef,
+      paymentNotes: reg.paymentNotes,
+      adminNotes: reg.adminNotes,
+      createdAtText,
+    });
   };
 
   const filteredRows = useMemo(() => {
@@ -482,19 +515,29 @@ export function RegistrationsView({
                           <RegistrationStatusText status={reg.status} />
                           <PaymentStatusText status={reg.paymentStatus} />
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openDetail(reg)}
-                          className="px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 active:bg-blue-100 rounded-lg cursor-pointer shrink-0"
-                        >
-                          {effectiveCanVerify
-                            ? 'Verifikasi'
-                            : isInstructorView
-                              ? 'Rincian'
-                              : reg.status === 'menunggu_pembayaran'
-                                ? 'Konfirmasi Bayar'
-                                : 'Rincian'}
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openReceipt(reg)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 border border-slate-300 bg-white active:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Cetak Bukti
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openDetail(reg)}
+                            className="px-3.5 py-2 text-xs font-medium text-blue-700 bg-blue-50 active:bg-blue-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {effectiveCanVerify
+                              ? 'Verifikasi'
+                              : isInstructorView
+                                ? 'Rincian'
+                                : reg.status === 'menunggu_pembayaran'
+                                  ? 'Konfirmasi Bayar'
+                                  : 'Rincian'}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -547,19 +590,30 @@ export function RegistrationsView({
                             <RegistrationStatusText status={reg.status} />
                           </td>
                           <td className="py-3.5 px-6 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => openDetail(reg)}
-                              className="px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md cursor-pointer"
-                            >
-                              {effectiveCanVerify
-                                ? 'Verifikasi'
-                                : isInstructorView
-                                  ? 'Rincian'
-                                  : reg.status === 'menunggu_pembayaran'
-                                    ? 'Konfirmasi Bayar'
-                                    : 'Rincian'}
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openReceipt(reg)}
+                                title="Cetak Bukti Pembayaran"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Cetak Bukti
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openDetail(reg)}
+                                className="px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                              >
+                                {effectiveCanVerify
+                                  ? 'Verifikasi'
+                                  : isInstructorView
+                                    ? 'Rincian'
+                                    : reg.status === 'menunggu_pembayaran'
+                                      ? 'Konfirmasi Bayar'
+                                      : 'Rincian'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -805,8 +859,16 @@ export function RegistrationsView({
                 <h2 className="text-lg font-semibold text-slate-900 mt-0.5">
                   {selectedReg.fullName}
                 </h2>
-                <div className="mt-1">
+                <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
                   <RegistrationStatusText status={selectedReg.status} />
+                  <button
+                    type="button"
+                    onClick={() => openReceipt(selectedReg)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Cetak Bukti Pembayaran
+                  </button>
                 </div>
               </div>
               <button
@@ -1133,6 +1195,13 @@ export function RegistrationsView({
           </div>
         </div>
       )}
+
+      <PaymentReceiptModal
+        data={receiptData}
+        config={config}
+        schoolLogo={schoolLogo}
+        onClose={() => setReceiptData(null)}
+      />
     </div>
   );
 }
